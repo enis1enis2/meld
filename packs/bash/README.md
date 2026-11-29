@@ -31,6 +31,9 @@ no registered rendering style, so inline islands are not claimed here.
 - JSON/base64 protocol lines are encoded with the Python 3 standard library
   inside `worker.sh`. Python 3 is already required by the Meld tooling; the
   executed region itself still runs in `sh -c`.
+- Arithmetic `eval` uses a restricted Python AST evaluator rather than
+  `sh` arithmetic expansion: dash rejects `code="20 + 22"; $((code))` where
+  bash accepts it, and the pack must behave the same on both shells.
 - `region_end.wat` is a reference-only WAT stub returning `-1`, so Meld uses
   the deterministic raw-hash delimiter fallback. Source examples therefore use
   `@bash#"..." "#` blocks rather than relying on brace balancing.

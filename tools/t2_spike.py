@@ -17,10 +17,7 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# JUDGMENT CALL: this is a diagnostic harness ceiling, not a product timeout.
-# The bash worker chains several stdlib-only Python codec subprocesses per
-# request; slower CI runners can need more than 10s for the eval round-trip.
-READ_TIMEOUT = 30.0
+READ_TIMEOUT = 10.0
 
 def _worker_path(relative: str) -> str:
     return (ROOT / relative).as_posix()

@@ -80,6 +80,23 @@ rid=base64.b64decode(sys.argv[1]).decode("utf-8") if sys.argv[1] != "-" else "0"
 rid=int(rid) if rid.lstrip("-").isdigit() else rid
 sys.stdout.write(json.dumps({"id":rid,"result":{"ok":True}},separators=(",",":"))+"\n")'
 
+# Arithmetic is evaluated through a tiny Python AST whitelist because
+# dash and bash disagree about expanding a variable inside $((...)).
+PY_ARITH='import ast,json,operator,sys
+unary={ast.UAdd:operator.pos,ast.USub:operator.neg}
+binary={ast.Add:operator.add,ast.Sub:operator.sub,ast.Mult:operator.mul,ast.Div:operator.truediv,ast.FloorDiv:operator.floordiv}
+def calc(n):
+  if isinstance(n,ast.Expression): return calc(n.body)
+  if isinstance(n,ast.Constant) and isinstance(n.value,int) and not isinstance(n.value,bool): return n.value
+  if isinstance(n,ast.UnaryOp) and type(n.op) in unary: return unary[type(n.op)](calc(n.operand))
+  if isinstance(n,ast.BinOp) and type(n.op) in binary: return binary[type(n.op)](calc(n.left),calc(n.right))
+  raise ValueError("unsupported arithmetic")
+try:
+  result=calc(ast.parse(sys.argv[1],mode="eval"))
+except Exception:
+  sys.exit(1)
+sys.stdout.write(json.dumps(str(result),separators=(",",":")))'
+
 dec() { python3 -c "$PY_DEC" "$1"; }
 b64_file() { python3 -c "$PY_B64_FILE" "$1"; }
 b64_text() { python3 -c "$PY_B64_TEXT" "$1"; }
@@ -183,8 +200,8 @@ while IFS= read -r line; do
     eval)
       if valid_name "$code" && [ -f "$(binding_path "$code")" ]; then
         emit_value "$id_b64" "$(cat "$(binding_path "$code")")"
-      elif python3 -c 'import re,sys; sys.exit(0 if re.fullmatch(r"[0-9+\-*/() ]+",sys.argv[1]) else 1)' "$code"; then
-        emit_value "$id_b64" "$(json_string "$((code))")"
+      elif python3 -c "$PY_ARITH" "$code" > "$tmpdir/arith"; then
+        emit_value "$id_b64" "$(cat "$tmpdir/arith")"
       else
         case $code in
           \"*\") _lit=${code#\"}; emit_value "$id_b64" "$(json_string "${_lit%\"}")" ;;
