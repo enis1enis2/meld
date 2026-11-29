@@ -28,5 +28,15 @@ trap 'rm -rf "$tmpdir"' 0 1 2 3 15
   "$PACK_DIR/marshal.c" "$PACK_DIR/worker.c" \
   -o "$tmpdir/worker" 1>&2 || exit 1
 
-MELD_PACK_DIR="$PACK_DIR" MELD_WORK_DIR="$tmpdir" MELD_CC="$compiler" \
-  MELD_CC_STD="-std=c11" "$tmpdir/worker"
+# Native Windows children need drive-letter paths for file I/O; the POSIX shell
+# used for compiler and region execution needs the original Git Bash paths.
+native_pack=$PACK_DIR
+native_work=$tmpdir
+if command -v cygpath >/dev/null 2>&1; then
+  native_pack=$(cygpath -w "$PACK_DIR") || exit 1
+  native_work=$(cygpath -w "$tmpdir") || exit 1
+fi
+
+MELD_PACK_DIR="$native_pack" MELD_WORK_DIR="$native_work" \
+  MELD_SHELL_PACK_DIR="$PACK_DIR" MELD_SHELL_WORK_DIR="$tmpdir" \
+  MELD_CC="$compiler" MELD_CC_STD="-std=c11" "$tmpdir/worker"

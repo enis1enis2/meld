@@ -24,32 +24,35 @@ the port.
 
 ## Verification
 
-- Windows focused suite: `python -m unittest tools.tests.test_t2_spike
-  tools.tests.test_l2_conformance tools.tests.test_check_runtime_evidence`
-  -> 21 tests, OK.
-- Linux focused suite from `/tmp/spike-l2-port`: 21 tests, OK.
-- Linux full discovery with the real cargo toolchain and host-compatible
-  Python crypto dependencies: `Ran 87 tests`, `OK (skipped=1)`.
-- Linux `python3 tools/t2_spike.py`: `t2 spike harness: 0 problem(s)`.
+Final remediation run (2026-11-30):
+
+- Windows full discovery from Git Bash: `Ran 87 tests`, `OK (skipped=2)`.
+  `cargo fmt`, workspace `clippy`/`test`, `doc`, and OCI-feature
+  `clippy`/`test`: PASS. Shell-dependent tests need Git `usr/bin` on `PATH`.
+- Windows Python gates: `fuzz_splitter.py`, `meld_check_ref.py`,
+  `highlight_ref.py`, `check_grammar_sources.py`, `check_schemas.py`, and
+  `smoke_manual_tools.py`: PASS.
+- Windows pack verification: all 28 packs plus
+  `tests/fixtures/pack-third-party`: PASS.
+- Supply chain: `check_audit_expiry.py`, `cargo audit --deny warnings`,
+  `cargo deny --all-features check`, and
+  `generate_third_party_notices.py --check`: PASS.
+- Markdownlint on every tracked Markdown file: 0 issues.
+- Linux full verification from `/tmp/spike-l2-port`: `cargo fetch --locked`,
+  Python discovery (`Ran 87 tests`, `OK (skipped=1)`), T2 harness
+  (`0 problem(s)`), Rust `fmt`/`clippy`/`test`/`doc`, OCI-feature
+  `clippy`/`test`, all packs, notices, and evidence: PASS. The remote harness
+  supplies `MELD_PYDEPS` and a `/tmp/pydeps` symlink because those tests
+  derive the dependency path from the workspace parent; CI installs
+  `cryptography` into site-packages and needs neither.
 - Linux per-pack runners: all 25 promoted packs `rc=0`.
-- Gates `fuzz_splitter.py`, `meld_check_ref.py`, `highlight_ref.py`,
-  `check_grammar_sources.py`, and `check_schemas.py`: PASS.
-- Linux `check_runtime_evidence.py evidence/runtime-installs.md`: 0 problems.
 - T3 recorded-digest test: PASS (rebuild step skipped because
   `wasm32-unknown-unknown` is not installed). The earlier digest failure was
   caused by the host's chrooted `cargo` wrapper losing the host `/tmp` path,
   not by repository code.
-- Rust: `cargo fmt --all -- --check`, `cargo test --workspace --all-targets
-  --locked`, `cargo clippy --workspace --all-targets --locked -- -D warnings`,
-  `cargo doc --workspace --no-deps --locked`, and
-  `cargo clippy -p meld-sandbox --features oci --all-targets --locked -- -D
-  warnings`: PASS. Windows shell-dependent tests need Git `usr/bin` on `PATH`.
-- `python tools/generate_third_party_notices.py --check`: PASS.
-- Markdownlint on the three changed Markdown documents: 0 issues.
 - All 29 `signature.ed25519` files are unchanged from `origin/main`.
-- Storage guards: Windows `C:` >= 5.0 GB; Linux `/mnt/data` 1.7 GB free before
-  cleanup and 5.9 GB free after freeing remote space (>= 1.0 GB). Remote
-  `/tmp` has 6.3 MB free after cleanup.
+- Storage guards: Windows `C:` >= 5.0 GB; Linux `/mnt/data` 5.9 GB free after
+  removing the remote Cargo target directory (>= 1.0 GB).
 
 ## Follow-ups in this branch
 
@@ -58,6 +61,15 @@ the port.
 - The unsandboxed formatter failure path now captures child stderr and reports
   it instead of silently discarding it. A regression test covers the
   environment allowlist.
+- The C/C++ workers use a MinGW-compatible line reader instead of `getline`.
+  Their launchers expose native and POSIX paths: native paths for file I/O and
+  POSIX paths for `sh -c`.
+- Windows C/C++ worker execution uses `CreateProcessA` with redirected pipes
+  instead of `cmd.exe`/`system()`, removing native/POSIX path-quoting failures.
+- Bash marshal tests locate `python3`/`bash` in Git Bash installations instead
+  of assuming POSIX-only resolution.
+- The unused cfg-gated `worker_environment` import in `meld-cli` is fixed, and
+  `curve25519-dalek` is pinned to `5.1.0` to clear `RUSTSEC-2026-0620`.
 - The earlier Linux full-suite cryptography failures were environment-only.
   The suite passes with host Python plus glibc-compatible cryptography/cffi
   from the existing backup-side `pydeps` tree; no release trust material was

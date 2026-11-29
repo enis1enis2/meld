@@ -1661,7 +1661,9 @@ fn cmd_pack_new(lang: Option<&str>) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{path_has_executable, python_fallback, worker_environment};
+    #[cfg(windows)]
+    use super::worker_environment;
+    use super::{path_has_executable, python_fallback};
     #[cfg(windows)]
     use meld_sandbox::CommandSpec;
 

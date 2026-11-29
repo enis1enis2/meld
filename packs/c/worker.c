@@ -7,6 +7,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 /* Meld T2 worker for the C L2 spike pack (spec/t2-protocol.md).
  *
@@ -171,6 +178,103 @@ static char *shell_quote(const char *text) {
     }
     sb_char(&s, '\'');
     return sb_take(&s);
+}
+
+/* Run a child with both output streams redirected to files. The caller builds
+ * a POSIX shell command; spawn_redirected owns the redirection so paths do not
+ * need a second round of quoting. */
+static int spawn_redirected(const char *const argv[], const char *out_path, const char *err_path) {
+#ifdef _WIN32
+    SECURITY_ATTRIBUTES sa;
+    sa.nLength = sizeof(sa);
+    sa.lpSecurityDescriptor = NULL;
+    sa.bInheritHandle = TRUE;
+    HANDLE out_handle = CreateFileA(out_path, GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, CREATE_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL, NULL);
+    HANDLE err_handle = CreateFileA(err_path, GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, CREATE_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL, NULL);
+    if (out_handle == INVALID_HANDLE_VALUE || err_handle == INVALID_HANDLE_VALUE) {
+        if (out_handle != INVALID_HANDLE_VALUE) CloseHandle(out_handle);
+        if (err_handle != INVALID_HANDLE_VALUE) CloseHandle(err_handle);
+        return -1;
+    }
+
+    size_t needed = 1;
+    for (size_t i = 0; argv[i]; i++) needed += strlen(argv[i]) + 3;
+    char *cmdline = (char *)malloc(needed);
+    if (!cmdline) {
+        CloseHandle(out_handle);
+        CloseHandle(err_handle);
+        return -1;
+    }
+    size_t pos = 0;
+    for (size_t i = 0; argv[i]; i++) {
+        if (i) cmdline[pos++] = ' ';
+        int quote = i == 0 || strchr(argv[i], ' ') != NULL;
+        if (quote) cmdline[pos++] = '"';
+        size_t n = strlen(argv[i]);
+        memcpy(cmdline + pos, argv[i], n);
+        pos += n;
+        if (quote) cmdline[pos++] = '"';
+    }
+    cmdline[pos] = '\0';
+
+    STARTUPINFOA si;
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = out_handle;
+    si.hStdError = err_handle;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    PROCESS_INFORMATION pi;
+    ZeroMemory(&pi, sizeof(pi));
+    BOOL started = CreateProcessA(NULL, cmdline, NULL, NULL, TRUE, 0,
+        NULL, NULL, &si, &pi);
+    free(cmdline);
+    CloseHandle(out_handle);
+    CloseHandle(err_handle);
+    if (!started) return -1;
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return (int)code;
+#else
+    int out_fd = open(out_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    int err_fd = open(err_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (out_fd < 0 || err_fd < 0) {
+        if (out_fd >= 0) close(out_fd);
+        if (err_fd >= 0) close(err_fd);
+        return -1;
+    }
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(out_fd);
+        close(err_fd);
+        return -1;
+    }
+    if (pid == 0) {
+        if (dup2(out_fd, 1) < 0 || dup2(err_fd, 2) < 0) _exit(127);
+        close(out_fd);
+        close(err_fd);
+        execvp(argv[0], (char *const *)argv);
+        _exit(127);
+    }
+    close(out_fd);
+    close(err_fd);
+    int status = 0;
+    if (waitpid(pid, &status, 0) < 0) return -1;
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    return 128 + WTERMSIG(status);
+#endif
+}
+
+static int run_shell_command(const char *cmd, const char *out_path, const char *err_path) {
+    const char *const argv[] = {"sh", "-c", cmd, NULL};
+    return spawn_redirected(argv, out_path, err_path);
 }
 
 static const char *text_of(const MelValue *value) {
@@ -363,6 +467,8 @@ static int handle_execute(const char *id, MelValue *params, const char *region_i
     }
     const char *work = getenv("MELD_WORK_DIR");
     const char *pack = getenv("MELD_PACK_DIR");
+    const char *shell_work = getenv("MELD_SHELL_WORK_DIR");
+    const char *shell_pack = getenv("MELD_SHELL_PACK_DIR");
     const char *compiler = getenv("MELD_CC");
     const char *cc_std = getenv("MELD_CC_STD");
     if (!work || !pack) {
@@ -371,6 +477,8 @@ static int handle_execute(const char *id, MelValue *params, const char *region_i
     }
     if (!compiler) compiler = "cc";
     if (!cc_std) cc_std = "-std=c11";
+    if (!shell_work) shell_work = work;
+    if (!shell_pack) shell_pack = pack;
 
     char region_c[PATH_MAX], config_h[PATH_MAX], binary[PATH_MAX];
     char out_path[PATH_MAX], err_path[PATH_MAX], export_path[PATH_MAX];
@@ -382,6 +490,11 @@ static int handle_execute(const char *id, MelValue *params, const char *region_i
     path_join(err_path, sizeof(err_path), work, "stderr.log");
     path_join(export_path, sizeof(export_path), work, "exports.log");
     path_join(compile_log, sizeof(compile_log), work, "compile.log");
+
+    char shell_marshal_c[PATH_MAX], shell_region_path[PATH_MAX], shell_binary[PATH_MAX];
+    path_join(shell_marshal_c, sizeof(shell_marshal_c), shell_pack, "marshal.c");
+    path_join(shell_region_path, sizeof(shell_region_path), shell_work, "region.c");
+    path_join(shell_binary, sizeof(shell_binary), shell_work, "region");
 
     Str config = {0};
     sb_puts(&config, "#define MELD_EXPORT_LOG \"");
@@ -423,23 +536,19 @@ static int handle_execute(const char *id, MelValue *params, const char *region_i
     truncate_file(export_path);
     truncate_file(compile_log);
 
-    char marshal_c[PATH_MAX], region_path[PATH_MAX];
-    path_join(marshal_c, sizeof(marshal_c), pack, "marshal.c");
-    path_join(region_path, sizeof(region_path), work, "region.c");
-
     char *qcc = shell_quote(compiler);
-    char *qpack = shell_quote(pack);
-    char *qwork = shell_quote(work);
-    char *qmarshal = shell_quote(marshal_c);
-    char *qregion = shell_quote(region_path);
-    char *qbinary = shell_quote(binary);
-    char *qcompile = shell_quote(compile_log);
+    char *qstd = shell_quote(cc_std);
+    char *qpack = shell_quote(shell_pack);
+    char *qwork = shell_quote(shell_work);
+    char *qmarshal = shell_quote(shell_marshal_c);
+    char *qregion = shell_quote(shell_region_path);
+    char *qbinary = shell_quote(shell_binary);
     snprintf(cmd, sizeof(cmd),
-        "%s %s -O2 -I %s -I %s %s %s -o %s > %s 2>&1",
-        qcc, cc_std, qpack, qwork, qmarshal, qregion, qbinary, qcompile);
-    int rc = system(cmd);
-    free(qcc); free(qpack); free(qwork); free(qmarshal); free(qregion);
-    free(qbinary); free(qcompile);
+        "%s %s -O2 -I %s -I %s %s %s -o %s",
+        qcc, qstd, qpack, qwork, qmarshal, qregion, qbinary);
+    free(qcc); free(qstd); free(qpack); free(qwork);
+    free(qmarshal); free(qregion); free(qbinary);
+    int rc = run_shell_command(cmd, compile_log, compile_log);
     if (rc != 0) {
         char *diagnostics = read_file(compile_log);
         Str msg = {0};
@@ -451,14 +560,10 @@ static int handle_execute(const char *id, MelValue *params, const char *region_i
         return 0;
     }
 
-    char *qout = shell_quote(out_path);
-    char *qerr = shell_quote(err_path);
-    char *qrun = shell_quote(binary);
-    snprintf(cmd, sizeof(cmd), "%s > %s 2> %s", qrun, qout, qerr);
-    rc = system(cmd);
+    char *qrun = shell_quote(shell_binary);
+    snprintf(cmd, sizeof(cmd), "%s", qrun);
     free(qrun);
-    free(qout);
-    free(qerr);
+    rc = run_shell_command(cmd, out_path, err_path);
     if (rc != 0) {
         char *stderr_text = read_file(err_path);
         const char *message = stderr_text;
@@ -674,13 +779,39 @@ static int handle_request(char *line) {
     return 0;
 }
 
+/* Portable line reader: getline() is not exposed by MinGW. */
+static int read_line(char **line, size_t *cap, size_t *len) {
+    size_t n = 0;
+    int ch;
+
+    if (!*line) {
+        *cap = 256;
+        *line = (char *)malloc(*cap);
+        if (!*line) return -1;
+    }
+    while ((ch = fgetc(stdin)) != EOF && ch != '\n') {
+        if (n + 1 >= *cap) {
+            size_t next = *cap * 2;
+            char *grown = (char *)realloc(*line, next);
+            if (!grown) return -1;
+            *line = grown;
+            *cap = next;
+        }
+        (*line)[n++] = (char)ch;
+    }
+    if (ch == EOF && n == 0) return 0;
+    (*line)[n] = '\0';
+    *len = n;
+    return 1;
+}
+
 int main(void) {
     char *line = NULL;
     size_t cap = 0;
-    ssize_t read;
-    while ((read = getline(&line, &cap, stdin)) != -1) {
-        while (read > 0 && (line[read - 1] == '\n' || line[read - 1] == '\r')) {
-            line[--read] = '\0';
+    size_t len = 0;
+    while (read_line(&line, &cap, &len) > 0) {
+        while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) {
+            line[--len] = '\0';
         }
         if (!*line) continue;
         if (handle_request(line)) break;
