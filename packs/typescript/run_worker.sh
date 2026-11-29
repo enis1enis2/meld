@@ -2,8 +2,7 @@
 # Compile the pack-owned TypeScript worker into a scratch dir, then run it.
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-scratch=${TMPDIR:-/mnt/data/l2scratch}/meld-typescript-worker-$$
-mkdir -p "$scratch"
+scratch=$(mktemp -d "${TMPDIR:-/mnt/data/l2scratch}/meld-typescript-worker-XXXXXXXX")
 cleanup() { rm -rf "$scratch"; }
 trap cleanup EXIT INT TERM
 tsc --target ES2020 --module commonjs --moduleResolution node --skipLibCheck \
