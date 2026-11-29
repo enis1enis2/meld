@@ -1,0 +1,4 @@
+[toolchain]
+required = ["py3l2"]
+install = "never"  # meld doctor reports only; see project.md §9
+notes = "The isolated python3 wrapper provides the pack-owned parser dependencies."

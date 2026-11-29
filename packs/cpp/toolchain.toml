@@ -1,0 +1,4 @@
+[toolchain]
+required = ["sh", "c++"]
+install = "never"  # project.md §9: meld doctor reports, never installs
+notes = "sh launches run_worker.sh; c++ (or g++ as fallback) builds the native worker and generated C++17 region mains."

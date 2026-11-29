@@ -1,0 +1,4 @@
+[toolchain]
+required = ["Rscript"]
+install = "never"  # meld doctor reports only; see project.md §9
+notes = "Rscript runs the protocol worker and regions; jsonlite handles the Meld wire codec."

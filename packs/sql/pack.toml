@@ -4,9 +4,9 @@ id = "sql"
 version = "0.1.0"
 aliases = []
 extensions = []
-tier = "L0"
-level = "L0"
-capabilities = ["syntax"]
+tier = "T2"
+level = "L2"
+capabilities = ["stdout", "values", "eval"]
 grammar_rev = "crate:tree-sitter-sequel@0.3.13"
 strict = true
 
@@ -16,4 +16,4 @@ rev = "0.3.13"
 
 [sandbox]
 network = false
-fs = []
+fs = ["project"]

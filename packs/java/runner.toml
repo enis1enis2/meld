@@ -1,0 +1,15 @@
+tier = "T2"
+protocol = "meld-t2/1"
+command = "java"
+args = ["packs/java/Worker.java"]
+cwd = "project"
+stdout = "protocol"
+stderr = "forward"
+
+[sandbox]
+network = false
+fs = ["project"]
+
+[limits]
+max_line_bytes = 1048576
+idle_timeout_ms = 30000

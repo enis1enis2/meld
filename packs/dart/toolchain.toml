@@ -1,0 +1,4 @@
+[toolchain]
+required = ["dart"]
+install = "never"  # meld doctor reports only; see project.md §9
+notes = "dart:convert provides the Meld JSON codec; the Dart VM runs worker and regions."

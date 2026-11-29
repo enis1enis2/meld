@@ -7,8 +7,8 @@ aliases = ["sh", "shell", "posix-sh"]
 extensions = ["sh", "bash"]
 version = "0.1.0"
 tier = "T2"
-level = "L1"
-capabilities = ["stdout", "env:PATH"]
+level = "L2"
+capabilities = ["stdout", "values", "eval", "env:PATH"]
 grammar_rev = "crate:tree-sitter-bash@0.25.1"
 strict = true
 

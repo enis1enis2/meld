@@ -4,9 +4,9 @@ id = "markdown"
 version = "0.1.0"
 aliases = []
 extensions = []
-tier = "L0"
-level = "L0"
-capabilities = ["syntax"]
+tier = "T2"
+level = "L2"
+capabilities = ["stdout", "values", "eval"]
 grammar_rev = "crate:tree-sitter-md@0.5.4"
 strict = true
 

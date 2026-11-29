@@ -1,0 +1,4 @@
+[toolchain]
+required = ["ocamlc"]
+install = "never"  # meld doctor reports only; see project.md §9
+notes = "Yojson provides the Meld JSON codec; ocamlc compiles the worker and every region."

@@ -1,0 +1,4 @@
+[toolchain]
+required = ["runghc", "ghc"]
+install = "never"  # meld doctor reports only; see project.md §9
+notes = "Aeson provides the Meld JSON codec; runghc runs the worker and every region."

@@ -1,0 +1,4 @@
+[toolchain]
+required = ["zig"]
+install = "never"  # meld doctor reports only; see project.md §9
+notes = "zig build-exe compiles the protocol worker and each region in a scratch dir."

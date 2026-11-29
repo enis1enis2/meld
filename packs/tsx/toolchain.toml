@@ -1,0 +1,4 @@
+[toolchain]
+required = ["sh", "tsc", "node"]
+install = "never"  # meld doctor reports only; see project.md §9
+notes = "tsc compiles the pack-owned tsx worker; node runs the compiled CommonJS output."

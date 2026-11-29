@@ -1,0 +1,4 @@
+[toolchain]
+required = ["sh", "cc"]
+install = "never"  # project.md §9: meld doctor reports, never installs
+notes = "sh launches run_worker.sh; cc (or gcc as fallback) builds the native worker and generated region mains."
