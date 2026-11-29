@@ -62,7 +62,7 @@ reproduced in real Linux CI before any release decision.
 
 ## 3. Final commands and results
 
-```
+```text
 local:  python tools/check_spike_tree.py
         -> check_spike_tree: OK
 remote: python3 tools/check_spike_tree.py
@@ -87,7 +87,7 @@ The canonical 15 vectors and all per-pack conformance lines are in
 
 Signature split:
 
-```
+```text
 25 promoted packs -> verified, key-id 448794edc820d9a5 (dev roots)
  3 untouched packs -> verified, key-id 8ec9528bf1f0e31f (release roots)
 packs: 28; failures: 0
@@ -95,7 +95,7 @@ packs: 28; failures: 0
 
 Release invariants:
 
-```
+```text
 VERIFY OK: 691 files matched manifest.windows.json
 VERIFY OK: 585 restored-project file(s) matched manifest.windows.json;
            0 unexpected release file(s)
@@ -108,7 +108,7 @@ Storage guards: Windows `C:` 58.89 → 58.32 GB (>= 5.0); Linux `/mnt/data`
 ## 4. Promotion paths
 
 | group | packs | evidence path |
-|---|---|---|
+| --- | --- | --- |
 | original spike | bash, c, cpp | shell line codec; compiled native `MelValue` codecs |
 | TypeScript | typescript, tsx | tsc-compiled pack-owned workers |
 | data | json, toml, yaml | py3l2 pack-owned Python codecs/parsers |

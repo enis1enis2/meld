@@ -44,7 +44,7 @@ Observed in the isolated Debian chroot `/mnt/data/pkgmgr/debian-root`; Windows
 is used only for installs, dev signing, and release-invariant checks.
 
 | component | version | role |
-|---|---|---|
+| --- | --- | --- |
 | sh | POSIX shell via SSH wrapper | `bash` launcher/region |
 | python3 | 3.11.2 (PyYAML 6.0, markdown 3.4.1) | reference worker; data/doc codecs |
 | node | 18.20.4 | `javascript`, `tsx` launcher |
@@ -74,7 +74,7 @@ Dart download was performed.
 
 ### 3.1 Tree and tests
 
-```
+```text
 check_spike_tree.py (Windows)        -> check_spike_tree: OK
 check_spike_tree.py (Linux)          -> check_spike_tree: OK (packtool verify skipped: no cryptography)
 python3 -m unittest tools.tests.test_t2_spike \
@@ -89,7 +89,7 @@ check_runtime_evidence.py evidence/runtime-installs.md
 Full discovery was also run and is **not** used as a promotion gate on this
 host:
 
-```
+```text
 python3 -m unittest discover -s tools/tests -v
   -> Ran 76 tests, FAILED (failures=1, errors=1, skipped=2)
 ```
@@ -111,7 +111,7 @@ and `cpp` from the original spike do not print a summary line, so their case
 counts are shown instead.
 
 | pack | result |
-|---|---|
+| --- | --- |
 | bash | rc=0, 21 `ok` cases, 0 `FAIL` |
 | c | rc=0, 23 `ok` cases, 0 `FAIL` |
 | cpp | rc=0, 23 `ok` cases, 0 `FAIL` |
@@ -155,7 +155,7 @@ and structured-error cases for every worker, and these round-trip results:
 The canonical vector set is unchanged:
 
 | # | name | legacy wire | spec wire |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 1 | null | `null` | `null` |
 | 2 | bool | `true` | `true` |
 | 3 | int | `"42"` | `{"$int":"42"}` |
@@ -181,17 +181,17 @@ make a test pass.
 Verification used `packtool.verify_pack(..., require_trusted=True)` on Windows,
 with dev roots for promoted packs and release roots for untouched packs.
 
-| group | packs | key-id | result |
-|---|---|---|---|
+| group         | packs                                                                                                                                                       | key-id             | result      |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ----------- |
 | promoted (25) | bash, c, cpp, typescript, tsx, json, toml, yaml, css, html, markdown, sql, solidity, java, scala, csharp, rust, go, zig, ruby, php, r, haskell, ocaml, dart | `448794edc820d9a5` | 25 verified |
-| untouched (3) | python, javascript, lua | `8ec9528bf1f0e31f` | 3 verified |
+| untouched (3) | python, javascript, lua                                                                                                                                     | `8ec9528bf1f0e31f` | 3 verified  |
 
 Total: `packs: 28; failures: 0`. Checksum entry counts: promoted packs 14–19
 files each; untouched packs 14–15 files each.
 
 ### 3.5 Release invariants
 
-```
+```text
 powershell -ExecutionPolicy Bypass -File opencode-handoff-windows\verify.ps1
   -> VERIFY OK: 691 files matched manifest.windows.json
 
@@ -211,7 +211,7 @@ report commit it contains only `STATUS-L2-SPIKE.md` and this report under
 ### 3.6 Storage guards
 
 | host | path | before | after | guard | result |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | Windows | `C:` | 58.89 GB | 58.32 GB | >= 5.0 GB | PASS |
 | Linux | `/mnt/data` | 1.57 GB | 1.7 GB | >= 1.0 GB | PASS |
 
@@ -237,7 +237,7 @@ closing addendum for the later library/permission details.
 ## 5. Promotion paths
 
 | pack | real runtime / codec | promotion path |
-|---|---|---|
+| --- | --- | --- |
 | bash | `sh` + python3 line codec | original spike |
 | c, cpp | compiled native C/C++ `MelValue` codec | original spike |
 | typescript, tsx | tsc-compiled pack-owned TS workers | Task 3 |

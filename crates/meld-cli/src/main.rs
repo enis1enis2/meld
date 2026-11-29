@@ -717,6 +717,13 @@ fn worker_environment(spec: &mut CommandSpec) {
         "TEMP",
         #[cfg(windows)]
         "TMP",
+        // The Windows Python install manager locates its managed runtimes under
+        // LOCALAPPDATA. Without it, `python3` falls back to any unmanaged tree
+        // in the current directory or fails with "No runtimes are installed"
+        // once the sandbox clears the environment. It is a location, not a
+        // secret; every other user variable stays blocked.
+        #[cfg(windows)]
+        "LOCALAPPDATA",
     ] {
         if let Ok(value) = std::env::var(key) {
             spec.env.insert(key.to_string(), value);
@@ -1175,9 +1182,21 @@ fn run_formatter(
             "MELD_TEST_UNSANDBOXED is set; formatter for {} is NOT OS-confined (debug builds only)",
             pack.id
         ));
-        spec.to_command()
-            .status()
-            .map_err(|e| format!("spawn formatter '{}': {e}", spec.program.display()))?
+        let output = spec
+            .to_command()
+            .output()
+            .map_err(|e| format!("spawn formatter '{}': {e}", spec.program.display()))?;
+        if !output.status.success() {
+            return Err(format!(
+                "formatter for {} failed: {} {} -> {}; stderr: {}",
+                pack.id,
+                spec.program.display(),
+                spec.args.join(" "),
+                output.status,
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+        output.status
     } else {
         let mut policy = SandboxPolicy::deny_all("formatter");
         policy.capabilities.allow(Capability::FsRead);
@@ -1642,7 +1661,9 @@ fn cmd_pack_new(lang: Option<&str>) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{path_has_executable, python_fallback};
+    use super::{path_has_executable, python_fallback, worker_environment};
+    #[cfg(windows)]
+    use meld_sandbox::CommandSpec;
 
     #[test]
     fn python3_runner_falls_back_to_py_launcher_then_python() {
@@ -1668,6 +1689,20 @@ mod tests {
         );
         // With neither interpreter the launch is left alone to fail clearly.
         assert_eq!(python_fallback("python3", &args, false, false, false), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn worker_environment_keeps_windows_python_locator() {
+        let Ok(local_app_data) = std::env::var("LOCALAPPDATA") else {
+            return;
+        };
+        let mut spec = CommandSpec::new("python3", ["-c", "pass"]);
+        worker_environment(&mut spec);
+        assert_eq!(
+            spec.env.get("LOCALAPPDATA").map(String::as_str),
+            Some(local_app_data.as_str())
+        );
     }
 
     #[test]
