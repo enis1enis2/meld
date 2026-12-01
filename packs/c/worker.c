@@ -530,16 +530,22 @@ static int handle_execute(const char *id, MelValue *params, const char *region_i
             emit_error(id, "InternalError", "cannot inject binding into region", region_id);
             return 0;
         }
+        char msg[256];
+        snprintf(msg, sizeof(msg), "cannot decode binding %s", bindings[i].name);
         sb_puts(&source, "    MelValue ");
         sb_puts(&source, bindings[i].name);
-        sb_puts(&source, " = {0};\n");
+        sb_puts(&source, "; memset(&");
+        sb_puts(&source, bindings[i].name);
+        sb_puts(&source, ", 0, sizeof(");
+        sb_puts(&source, bindings[i].name);
+        sb_puts(&source, "));\n");
         sb_puts(&source, "    if (meld_decode(");
         sb_json_string(&source, wire);
         sb_puts(&source, ", &");
         sb_puts(&source, bindings[i].name);
-        sb_puts(&source, ") != 0) meld_error(\"cannot decode binding ");
-        sb_json_string(&source, bindings[i].name);
-        sb_puts(&source, "\");\n");
+        sb_puts(&source, ") != 0) meld_error(");
+        sb_json_string(&source, msg);
+        sb_puts(&source, ");\n");
         free(wire);
     }
     sb_puts(&source, code);
