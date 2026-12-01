@@ -514,6 +514,7 @@ static int handle_execute(const char *id, MelValue *params, const char *region_i
     sb_puts(&source,
         "#include <stdio.h>\n"
         "#include <stdlib.h>\n"
+        "#include <string.h>\n"
         "#include \"marshal.h\"\n"
         "#include \"meld_region_config.h\"\n"
         "#define MELD_PRINT(...) printf(__VA_ARGS__)\n"

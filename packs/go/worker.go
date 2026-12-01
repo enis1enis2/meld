@@ -99,18 +99,18 @@ func runRegion(code string, eval bool, bindings map[string]string) (string, erro
     binary := filepath.Join(dir, "region")
     exportPath := filepath.Join(dir, "exports.log")
     if err := os.WriteFile(exportPath, []byte{}, 0o644); err != nil { return "", err }
-    prelude := ""
+    prelude := "func meldDecodeInt(wire string) (int64, error) {\n\tif !strings.HasPrefix(wire, \"{\\\"$int\\\":\\\"\") || !strings.HasSuffix(wire, \"\\\"}\") { return 0, fmt.Errorf(\"not int\") }\n\tinner := strings.TrimSuffix(strings.TrimPrefix(wire, \"{\\\"$int\\\":\\\"\"), \"\\\"}\")\n\treturn strconv.ParseInt(inner, 10, 64)\n}\nfunc meldDecode(wire string) interface{} {\n\tif wire == \"null\" { return nil }\n\tif wire == \"true\" { return true }\n\tif wire == \"false\" { return false }\n\tif n, err := meldDecodeInt(wire); err == nil { return n }\n\tif strings.HasPrefix(wire, \"\\\"\") {\n\t\tif s, err := strconv.Unquote(wire); err == nil { return s }\n\t}\n\treturn wire\n}\n"
     for name, wire := range bindings {
         if !validName(name) {
             return "", fmt.Errorf("invalid binding name %s", name)
         }
-        prelude += fmt.Sprintf("var %s = %s\n", name, strconv.Quote(wire))
+        prelude += fmt.Sprintf("var %s = meldDecode(%s)\n", name, strconv.Quote(wire))
     }
     body := code
     if eval {
-        body = fmt.Sprintf("v := %s\nswitch v.(type) {\ncase float64, float32:\n\tfmt.Printf(\"f:%%g\\n\", v)\ndefault:\n\tfmt.Printf(\"v:%%#v\\n\", v)\n}", code)
+        body = fmt.Sprintf("v := %s\nvar _v interface{} = v\nswitch _v.(type) {\ncase float64, float32:\n\tfmt.Printf(\"f:%%g\\n\", _v)\ndefault:\n\tfmt.Printf(\"v:%%#v\\n\", _v)\n}", code)
     }
-    source := "package main\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"strconv\"\n)\nvar _ = strconv.Quote\nvar _ = fmt.Sprintf\nvar meldExportPath = " + strconv.Quote(exportPath) + "\n" + prelude + "func meld_export(name string, wire string) {\n\tf, err := os.OpenFile(meldExportPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)\n\tif err != nil { return }\n\tdefer f.Close()\n\t_, _ = f.WriteString(name + \"\\t\" + wire + \"\\n\")\n}\nfunc main() {\n" + body + "\n}\n"
+    source := "package main\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"strconv\"\n\t\"strings\"\n)\nvar _ = strconv.Quote\nvar _ = fmt.Sprintf\nvar _ = strings.TrimPrefix\nvar meldExportPath = " + strconv.Quote(exportPath) + "\n" + prelude + "func meld_export(name string, wire string) {\n\tf, err := os.OpenFile(meldExportPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)\n\tif err != nil { return }\n\tdefer f.Close()\n\t_, _ = f.WriteString(name + \"\\t\" + wire + \"\\n\")\n}\nfunc main() {\n" + body + "\n}\n"
     if err := os.WriteFile(sourcePath, []byte(source), 0o644); err != nil { return "", err }
     build := exec.Command("go", "build", "-o", binary, sourcePath)
     if out, err := build.CombinedOutput(); err != nil { return "", fmt.Errorf("%s", out) }
