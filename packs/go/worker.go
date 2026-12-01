@@ -6,6 +6,7 @@ import (
     "os"
     "os/exec"
     "path/filepath"
+    "runtime"
     "strconv"
     "strings"
 )
@@ -97,6 +98,7 @@ func runRegion(code string, eval bool, bindings map[string]string) (string, erro
     if err := os.MkdirAll(dir, 0o755); err != nil { return "", err }
     sourcePath := filepath.Join(dir, "main.go")
     binary := filepath.Join(dir, "region")
+    if runtime.GOOS == "windows" { binary += ".exe" }
     exportPath := filepath.Join(dir, "exports.log")
     if err := os.WriteFile(exportPath, []byte{}, 0o644); err != nil { return "", err }
     prelude := "func meldDecodeInt(wire string) (int64, error) {\n\tif !strings.HasPrefix(wire, \"{\\\"$int\\\":\\\"\") || !strings.HasSuffix(wire, \"\\\"}\") { return 0, fmt.Errorf(\"not int\") }\n\tinner := strings.TrimSuffix(strings.TrimPrefix(wire, \"{\\\"$int\\\":\\\"\"), \"\\\"}\")\n\treturn strconv.ParseInt(inner, 10, 64)\n}\nfunc meldDecode(wire string) interface{} {\n\tif wire == \"null\" { return nil }\n\tif wire == \"true\" { return true }\n\tif wire == \"false\" { return false }\n\tif n, err := meldDecodeInt(wire); err == nil { return n }\n\tif strings.HasPrefix(wire, \"\\\"\") {\n\t\tif s, err := strconv.Unquote(wire); err == nil { return s }\n\t}\n\treturn wire\n}\n"
@@ -118,7 +120,11 @@ func runRegion(code string, eval bool, bindings map[string]string) (string, erro
     run := exec.Command(binary)
     run.Stdout = &stdout
     run.Stderr = &stderr
-    if err := run.Run(); err != nil { return "", fmt.Errorf("%s", stderr.String()) }
+    if err := run.Run(); err != nil {
+        message := strings.TrimSpace(stderr.String())
+        if message == "" { message = err.Error() }
+        return "", fmt.Errorf("%s", message)
+    }
     return stdout.String(), nil
 }
 
