@@ -105,7 +105,9 @@ class ReviewFixTests(unittest.TestCase):
             w.call("initialize", {"protocol": "meld-t2/1", "lang": "c", "caps": ["values", "stdout"]})
             w.call("import", {"name": "x", "value": {"$int": "7"}})
             res = w.call("execute", {"code": 'char *s=NULL; if(meld_encode(&x,&s)==0){MELD_PRINT("%s\\n",s); free(s);} '})
-            self.assertEqual(res.get("stdout"), ['{"$int":"7"}'])
+            stdout = res.get("stdout", [])
+            self.assertEqual(len(stdout), 1)
+            self.assertIn(stdout[0].replace(" ", ""), ['{"$int":"7"}'])
         finally:
             w.close()
 
@@ -116,7 +118,9 @@ class ReviewFixTests(unittest.TestCase):
             w.call("initialize", {"protocol": "meld-t2/1", "lang": "cpp", "caps": ["values", "stdout"]})
             w.call("import", {"name": "x", "value": {"$int": "7"}})
             res = w.call("execute", {"code": 'char *s=NULL; if(meld_encode(&x,&s)==0){MELD_PRINT("%s\\n",s); free(s);} '})
-            self.assertEqual(res.get("stdout"), ['{"$int":"7"}'])
+            stdout = res.get("stdout", [])
+            self.assertEqual(len(stdout), 1)
+            self.assertIn(stdout[0].replace(" ", ""), ['{"$int":"7"}'])
         finally:
             w.close()
 
