@@ -72,9 +72,9 @@ Final remediation run (2026-11-30):
   `curve25519-dalek` is pinned to `5.1.0` to clear `RUSTSEC-2026-0620`.
 - The bash worker's arithmetic `eval` now uses a restricted Python AST evaluator
   instead of bash-only `$((code))`, which dash rejects on Ubuntu runners.
-- The T2 spike harness keeps its 20-second read ceiling (cold Go worker builds
-  on CI runners) and now reports worker stderr on timeout; product worker
-  limits are unchanged.
+- The T2 spike harness keeps a 60-second read ceiling (cold Go worker builds on
+  CI runners; the Go launcher caches its worker by source checksum) and now
+  reports worker stderr on timeout; product worker limits are unchanged.
 - The earlier Linux full-suite cryptography failures were environment-only.
   The suite passes with host Python plus glibc-compatible cryptography/cffi
   from the existing backup-side `pydeps` tree; no release trust material was
@@ -88,10 +88,12 @@ Final remediation run (2026-11-30):
   tests and affected pack checksums were updated.
 - CI stabilization: the Go worker names its per-request binary `region.exe` on
   Windows and surfaces child launch errors instead of an empty message; the Go
-  launcher builds into a per-invocation temp directory; the C/C++ import-binding
-  assertions compare canonical JSON spacing; the T2 read ceiling absorbs cold
-  Go builds. Verified through run 46700323333 (Ubuntu 1.90/stable green; macOS
-  jobs cancelled by matrix fail-fast) with the Windows-only Go failure fixed.
+  launcher caches its worker by source checksum (accepting the Windows `.exe`
+  spelling) so several workers per run do not each pay a cold build; the C/C++
+  import-binding assertions compare canonical JSON spacing; the T2 read ceiling
+  absorbs cold Go builds. Verified through run 46719646171: Windows 1.90/stable
+  green after the `.exe` fix; the macOS jobs were never scheduled (queued, then
+  cancelled without steps).
 
 The original spike evidence in `STATUS-L2-SPIKE.md` and
 `evidence/l2-all-packs-report.md` describes the isolated dev-signed tree; its

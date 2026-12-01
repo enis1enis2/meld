@@ -17,7 +17,7 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-READ_TIMEOUT = 20.0
+READ_TIMEOUT = 60.0
 
 def _worker_path(relative: str) -> str:
     return (ROOT / relative).as_posix()
