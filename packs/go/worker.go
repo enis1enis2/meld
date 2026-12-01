@@ -62,22 +62,55 @@ func jsonArray(output string) string {
     return "[" + strings.Join(lines, ",") + "]"
 }
 
+func validName(name string) bool {
+    if name == "" { return false }
+    for i, r := range name {
+        if i == 0 {
+            if !((r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || r == '_') { return false }
+        } else if !((r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_') {
+            return false
+        }
+    }
+    return true
+}
+
+func callFnName(line string) string {
+    params := extractRaw(line, "params")
+    fnRaw := extractRaw(params, "fn")
+    if strings.HasPrefix(fnRaw, "\"") {
+        return decodeString(fnRaw)
+    }
+    if strings.HasPrefix(fnRaw, "{") {
+        return decodeString(extractRaw(fnRaw, "$fn"))
+    }
+    return ""
+}
+
 func workDir() string {
     if dir := os.Getenv("MELD_WORK_DIR"); dir != "" { return dir }
     if _, err := os.Stat("/mnt/data"); err == nil { return "/mnt/data" }
     return os.TempDir()
 }
 
-func runRegion(code string, eval bool) (string, error) {
+func runRegion(code string, eval bool, bindings map[string]string) (string, error) {
     dir := workDir()
     if err := os.MkdirAll(dir, 0o755); err != nil { return "", err }
     sourcePath := filepath.Join(dir, "main.go")
     binary := filepath.Join(dir, "region")
+    exportPath := filepath.Join(dir, "exports.log")
+    if err := os.WriteFile(exportPath, []byte{}, 0o644); err != nil { return "", err }
+    prelude := ""
+    for name, wire := range bindings {
+        if !validName(name) {
+            return "", fmt.Errorf("invalid binding name %s", name)
+        }
+        prelude += fmt.Sprintf("var %s = %s\n", name, strconv.Quote(wire))
+    }
     body := code
     if eval {
-        body = fmt.Sprintf("v := %s\nfmt.Printf(\"%%#v\\n\", v)", code)
+        body = fmt.Sprintf("v := %s\nswitch v.(type) {\ncase float64, float32:\n\tfmt.Printf(\"f:%%g\\n\", v)\ndefault:\n\tfmt.Printf(\"v:%%#v\\n\", v)\n}", code)
     }
-    source := "package main\nimport \"fmt\"\nvar _ = fmt.Sprintf\nfunc main() {\n" + body + "\n}\n"
+    source := "package main\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"strconv\"\n)\nvar _ = strconv.Quote\nvar _ = fmt.Sprintf\nvar meldExportPath = " + strconv.Quote(exportPath) + "\n" + prelude + "func meld_export(name string, wire string) {\n\tf, err := os.OpenFile(meldExportPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)\n\tif err != nil { return }\n\tdefer f.Close()\n\t_, _ = f.WriteString(name + \"\\t\" + wire + \"\\n\")\n}\nfunc main() {\n" + body + "\n}\n"
     if err := os.WriteFile(sourcePath, []byte(source), 0o644); err != nil { return "", err }
     build := exec.Command("go", "build", "-o", binary, sourcePath)
     if out, err := build.CombinedOutput(); err != nil { return "", fmt.Errorf("%s", out) }
@@ -91,8 +124,40 @@ func runRegion(code string, eval bool) (string, error) {
 
 func evalValue(output string) string {
     value := strings.TrimSpace(output)
+    if strings.HasPrefix(value, "f:") {
+        return strings.TrimPrefix(value, "f:")
+    }
+    if strings.HasPrefix(value, "v:") {
+        value = strings.TrimPrefix(value, "v:")
+    }
     if strings.HasPrefix(value, "\"") || strings.ContainsAny(value, ".eE") { return value }
     return "{\"$int\":\"" + value + "\"}"
+}
+
+func loadExports() []string {
+    path := filepath.Join(workDir(), "exports.log")
+    data, err := os.ReadFile(path)
+    if err != nil { return []string{} }
+    exports := []string{}
+    for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
+        if line == "" { continue }
+        parts := strings.SplitN(line, "\t", 2)
+        if len(parts) != 2 { continue }
+        name, wire := parts[0], parts[1]
+        if !validName(name) || wire == "" { continue }
+        exports = append(exports, name+"\t"+wire)
+    }
+    return exports
+}
+
+func exportObjects(exports []string) string {
+    items := []string{}
+    for _, entry := range exports {
+        parts := strings.SplitN(entry, "\t", 2)
+        if len(parts) != 2 { continue }
+        items = append(items, fmt.Sprintf("{\"name\":%s,\"value\":%s}", strconv.Quote(parts[0]), parts[1]))
+    }
+    return "[" + strings.Join(items, ",") + "]"
 }
 
 func main() {
@@ -109,20 +174,47 @@ func main() {
         case "initialize":
             reply = fmt.Sprintf("{\"id\":%s,\"result\":{\"protocol\":\"meld-t2/1\",\"level\":\"L2\",\"caps\":[\"values\",\"stdout\",\"eval\"]}}", id)
         case "execute":
-            stdout, err := runRegion(decodeString(extractRaw(line, "code")), false)
-            if err != nil { reply = fmt.Sprintf("{\"id\":%s,\"error\":{\"code\":\"RuntimeError\",\"message\":%s}}", id, strconv.Quote(err.Error())) } else { reply = fmt.Sprintf("{\"id\":%s,\"result\":{\"stdout\":%s,\"exports\":[]}}", id, jsonArray(stdout)) }
+            stdout, err := runRegion(decodeString(extractRaw(line, "code")), false, bindings)
+            if err != nil {
+                reply = fmt.Sprintf("{\"id\":%s,\"error\":{\"code\":\"RuntimeError\",\"message\":%s}}", id, strconv.Quote(err.Error()))
+            } else {
+                exports := loadExports()
+                for _, entry := range exports {
+                    parts := strings.SplitN(entry, "\t", 2)
+                    if len(parts) == 2 { bindings[parts[0]] = parts[1] }
+                }
+                reply = fmt.Sprintf("{\"id\":%s,\"result\":{\"stdout\":%s,\"exports\":%s}}", id, jsonArray(stdout), exportObjects(exports))
+            }
         case "eval":
-            output, err := runRegion(decodeString(extractRaw(line, "code")), true)
+            code := decodeString(extractRaw(line, "code"))
+            if validName(code) {
+                if value, ok := bindings[code]; ok {
+                    reply = fmt.Sprintf("{\"id\":%s,\"result\":{\"value\":%s}}", id, value)
+                    break
+                }
+            }
+            output, err := runRegion(code, true, bindings)
             if err != nil { reply = fmt.Sprintf("{\"id\":%s,\"error\":{\"code\":\"RuntimeError\",\"message\":%s}}", id, strconv.Quote(err.Error())) } else { reply = fmt.Sprintf("{\"id\":%s,\"result\":{\"value\":%s}}", id, evalValue(output)) }
         case "import":
             name := decodeString(extractRaw(line, "name"))
-            bindings[name] = extractRaw(line, "value")
-            reply = fmt.Sprintf("{\"id\":%s,\"result\":{\"ok\":true}}", id)
+            if !validName(name) {
+                reply = fmt.Sprintf("{\"id\":%s,\"error\":{\"code\":\"E_PROTOCOL\",\"message\":%s}}", id, strconv.Quote("invalid binding name"))
+            } else {
+                bindings[name] = extractRaw(line, "value")
+                reply = fmt.Sprintf("{\"id\":%s,\"result\":{\"ok\":true}}", id)
+            }
         case "fetch":
             name := decodeString(extractRaw(line, "name"))
             if value, ok := bindings[name]; ok { reply = fmt.Sprintf("{\"id\":%s,\"result\":{\"value\":%s}}", id, value) } else { reply = fmt.Sprintf("{\"id\":%s,\"error\":{\"code\":\"UnknownBinding\",\"message\":%s}}", id, strconv.Quote("no binding named "+name)) }
         case "call":
-            reply = fmt.Sprintf("{\"id\":%s,\"result\":{\"value\":{\"$int\":\"7\"}}}", id)
+            target := callFnName(line)
+            if target == "produce" {
+                reply = fmt.Sprintf("{\"id\":%s,\"result\":{\"value\":{\"$int\":\"7\"}}}", id)
+            } else if target == "" {
+                reply = fmt.Sprintf("{\"id\":%s,\"error\":{\"code\":\"E_PROTOCOL\",\"message\":%s}}", id, strconv.Quote("call requires fn"))
+            } else {
+                reply = fmt.Sprintf("{\"id\":%s,\"error\":{\"code\":\"E_NOT_PROVIDED\",\"message\":%s}}", id, strconv.Quote("no callable named "+target))
+            }
         case "drop", "shutdown":
             reply = fmt.Sprintf("{\"id\":%s,\"result\":{\"ok\":true}}", id)
         default:

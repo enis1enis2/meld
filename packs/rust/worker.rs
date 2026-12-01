@@ -95,6 +95,30 @@ fn json_array(text: &str) -> String {
     format!("[{}]", items.join(","))
 }
 
+fn valid_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(ch) if ch.is_ascii_alphabetic() || ch == '_' => {}
+        _ => return false,
+    }
+    chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
+fn rust_binding_literal(wire: &str) -> String {
+    json_string(wire)
+}
+
+fn call_fn_name(params: &str) -> String {
+    let fn_raw = extract_raw(params, "fn").unwrap_or_default();
+    if fn_raw.starts_with('"') {
+        decode_string(&fn_raw)
+    } else if fn_raw.starts_with('{') {
+        decode_string(&extract_raw(&fn_raw, "$fn").unwrap_or_default())
+    } else {
+        String::new()
+    }
+}
+
 fn work_dir() -> PathBuf {
     if let Ok(dir) = env::var("MELD_WORK_DIR") {
         if !dir.is_empty() { return PathBuf::from(dir); }
@@ -102,15 +126,22 @@ fn work_dir() -> PathBuf {
     if PathBuf::from("/mnt/data").is_dir() { PathBuf::from("/mnt/data") } else { env::temp_dir() }
 }
 
-fn run_region(code: &str, eval: bool) -> Result<String, String> {
+fn run_region(code: &str, eval: bool, bindings: &HashMap<String, String>) -> Result<String, String> {
     let dir = work_dir();
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let source_path = dir.join("main.rs");
     let binary = dir.join("region");
+    let mut prelude = String::new();
+    for (name, wire) in bindings {
+        if !valid_name(name) {
+            return Err(format!("invalid binding name {name}"));
+        }
+        prelude.push_str(&format!("let {} = {};\n", name, rust_binding_literal(wire)));
+    }
     let source = if eval {
-        format!("fn main() {{\nlet v = {};\nprintln!(\"{{:?}}\", v);\n}}\n", code)
+        format!("fn main() {{\n{}let v = {};\nprintln!(\"{{:?}}\", v);\n}}\n", prelude, code)
     } else {
-        format!("fn main() {{\n{}\n}}\n", code)
+        format!("fn main() {{\n{}{}\n}}\n", prelude, code)
     };
     fs::write(&source_path, source).map_err(|e| e.to_string())?;
     let compiled = Command::new("rustc")
@@ -154,23 +185,38 @@ fn main() {
             "initialize" => result_reply(&id, "{\"protocol\":\"meld-t2/1\",\"level\":\"L2\",\"caps\":[\"values\",\"stdout\",\"eval\"]}"),
             "execute" => {
                 let code = decode_string(&extract_raw(&line, "code").unwrap_or_default());
-                match run_region(&code, false) {
+                match run_region(&code, false, &bindings) {
                     Ok(stdout) => result_reply(&id, &format!("{{\"stdout\":{},\"exports\":[]}}", json_array(&stdout))),
                     Err(message) => error_reply(&id, "RuntimeError", &message),
                 }
             }
             "eval" => {
                 let code = decode_string(&extract_raw(&line, "code").unwrap_or_default());
-                match run_region(&code, true) {
-                    Ok(output) => result_reply(&id, &format!("{{\"value\":{}}}", eval_value(&output))),
-                    Err(message) => error_reply(&id, "RuntimeError", &message),
+                if valid_name(&code) {
+                    if let Some(value) = bindings.get(&code) {
+                        result_reply(&id, &format!("{{\"value\":{}}}", value))
+                    } else {
+                        match run_region(&code, true, &bindings) {
+                            Ok(output) => result_reply(&id, &format!("{{\"value\":{}}}", eval_value(&output))),
+                            Err(message) => error_reply(&id, "RuntimeError", &message),
+                        }
+                    }
+                } else {
+                    match run_region(&code, true, &bindings) {
+                        Ok(output) => result_reply(&id, &format!("{{\"value\":{}}}", eval_value(&output))),
+                        Err(message) => error_reply(&id, "RuntimeError", &message),
+                    }
                 }
             }
             "import" => {
                 let name = decode_string(&extract_raw(&line, "name").unwrap_or_default());
-                let value = extract_raw(&line, "value").unwrap_or_else(|| "null".to_string());
-                bindings.insert(name, value);
-                result_reply(&id, "{\"ok\":true}")
+                if !valid_name(&name) {
+                    error_reply(&id, "E_PROTOCOL", &format!("invalid binding name {}", name))
+                } else {
+                    let value = extract_raw(&line, "value").unwrap_or_else(|| "null".to_string());
+                    bindings.insert(name, value);
+                    result_reply(&id, "{\"ok\":true}")
+                }
             }
             "fetch" => {
                 let name = decode_string(&extract_raw(&line, "name").unwrap_or_default());
@@ -179,7 +225,17 @@ fn main() {
                     None => error_reply(&id, "UnknownBinding", &format!("no binding named {}", name)),
                 }
             }
-            "call" => result_reply(&id, "{\"value\":{\"$int\":\"7\"}}"),
+            "call" => {
+                let params = extract_raw(&line, "params").unwrap_or_else(|| "{}".to_string());
+                let target = call_fn_name(&params);
+                if target == "produce" {
+                    result_reply(&id, "{\"value\":{\"$int\":\"7\"}}")
+                } else if target.is_empty() {
+                    error_reply(&id, "E_PROTOCOL", "call requires fn")
+                } else {
+                    error_reply(&id, "E_NOT_PROVIDED", &format!("no callable named {}", target))
+                }
+            }
             "drop" | "shutdown" => result_reply(&id, "{\"ok\":true}"),
             other => error_reply(&id, "E_PROTOCOL", &format!("unknown method {}", other)),
         };

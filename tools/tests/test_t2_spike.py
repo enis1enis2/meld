@@ -45,6 +45,15 @@ class T2SpikeTests(unittest.TestCase):
             self.assertEqual(t2_spike.declared_level(lang), "L2")
             self.assertIn(lang, t2_spike.STDOUT_EXPECT)
 
+    def test_typescript_launchers_use_node16_resolution(self):
+        for lang in ("typescript", "tsx"):
+            text = (t2_spike.ROOT / "packs" / lang / "run_worker.sh").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("--module node16", text)
+            self.assertIn("--moduleResolution node16", text)
+            self.assertNotIn("--moduleResolution node ", text)
+
     def test_jvm_and_csharp_packs_are_declared_l2(self):
         for lang in ("java", "scala", "csharp"):
             self.assertEqual(t2_spike.declared_level(lang), "L2")

@@ -7,7 +7,117 @@ from meld_marshal import encode
 
 
 def statements(text: str) -> list[str]:
-    return [part.strip() for part in text.split(";") if part.strip()]
+    out: list[str] = []
+    buf: list[str] = []
+    i = 0
+    length = len(text)
+    in_single = False
+    in_double = False
+    in_backtick = False
+    in_bracket = False
+    in_line_comment = False
+    in_block_comment = False
+
+    while i < length:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < length else ""
+
+        if in_line_comment:
+            if ch == "\n":
+                in_line_comment = False
+                buf.append(ch)
+            i += 1
+            continue
+        if in_block_comment:
+            if ch == "*" and nxt == "/":
+                in_block_comment = False
+                i += 2
+            else:
+                i += 1
+            continue
+        if in_single:
+            buf.append(ch)
+            if ch == "'" and nxt == "'":
+                buf.append(nxt)
+                i += 2
+            elif ch == "'":
+                in_single = False
+                i += 1
+            else:
+                i += 1
+            continue
+        if in_double:
+            buf.append(ch)
+            if ch == '"' and nxt == '"':
+                buf.append(nxt)
+                i += 2
+            elif ch == '"':
+                in_double = False
+                i += 1
+            else:
+                i += 1
+            continue
+        if in_backtick:
+            buf.append(ch)
+            if ch == "`" and nxt == "`":
+                buf.append(nxt)
+                i += 2
+            elif ch == "`":
+                in_backtick = False
+                i += 1
+            else:
+                i += 1
+            continue
+        if in_bracket:
+            buf.append(ch)
+            if ch == "]":
+                in_bracket = False
+            i += 1
+            continue
+
+        if ch == "-" and nxt == "-":
+            in_line_comment = True
+            i += 2
+            continue
+        if ch == "/" and nxt == "*":
+            in_block_comment = True
+            i += 2
+            continue
+        if ch == "'":
+            in_single = True
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == '"':
+            in_double = True
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "`":
+            in_backtick = True
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "[":
+            in_bracket = True
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == ";":
+            part = "".join(buf).strip()
+            if part:
+                out.append(part)
+            buf = []
+            i += 1
+            continue
+
+        buf.append(ch)
+        i += 1
+
+    tail = "".join(buf).strip()
+    if tail:
+        out.append(tail)
+    return out
 
 
 def _columns(cursor) -> list[str]:

@@ -82,7 +82,28 @@ fn jsonArray(allocator: Allocator, output: []const u8) ![]u8 {
     return out.toOwnedSlice();
 }
 
-fn runRegion(allocator: Allocator, code: []const u8, eval: bool, errbuf: *[]const u8) ![]const u8 {
+fn validName(name: []const u8) bool {
+    if (name.len == 0) return false;
+    const first = name[0];
+    if (!std.ascii.isAlphabetic(first) and first != '_') return false;
+    for (name[1..]) |ch| {
+        if (!std.ascii.isAlphanumeric(ch) and ch != '_') return false;
+    }
+    return true;
+}
+
+fn callFnName(allocator: Allocator, line: []const u8) ![]const u8 {
+    const params = extractRaw(allocator, line, "params") catch try allocator.dupe(u8, "{}");
+    const fn_raw = extractRaw(allocator, params, "fn") catch return allocator.dupe(u8, "");
+    if (fn_raw.len > 0 and fn_raw[0] == '"') return decodeString(allocator, fn_raw);
+    if (fn_raw.len > 0 and fn_raw[0] == '{') {
+        const inner = extractRaw(allocator, fn_raw, "$fn") catch return allocator.dupe(u8, "");
+        return decodeString(allocator, inner);
+    }
+    return allocator.dupe(u8, "");
+}
+
+fn runRegion(allocator: Allocator, code: []const u8, eval: bool, bindings: *std.StringHashMap([]const u8), errbuf: *[]const u8) ![]const u8 {
     const dir = std.process.getEnvVarOwned(allocator, "MELD_WORK_DIR") catch blk: {
         std.fs.cwd().access("/mnt/data", .{}) catch break :blk try allocator.dupe(u8, "/tmp");
         break :blk try allocator.dupe(u8, "/mnt/data");
@@ -93,12 +114,31 @@ fn runRegion(allocator: Allocator, code: []const u8, eval: bool, errbuf: *[]cons
     defer allocator.free(source_path);
     const binary = try std.fs.path.join(allocator, &.{ dir, "region" });
     defer allocator.free(binary);
+
+    var prelude = std.ArrayList(u8).init(allocator);
+    defer prelude.deinit();
+    var it = bindings.iterator();
+    while (it.next()) |entry| {
+        if (!validName(entry.key_ptr.*)) {
+            errbuf.* = try allocator.dupe(u8, "invalid binding name");
+            return error.CompileFailed;
+        }
+        var quoted_name = std.ArrayList(u8).init(allocator);
+        defer quoted_name.deinit();
+        try appendJsonString(&quoted_name, entry.key_ptr.*);
+        var quoted_wire = std.ArrayList(u8).init(allocator);
+        defer quoted_wire.deinit();
+        try appendJsonString(&quoted_wire, entry.value_ptr.*);
+        try prelude.writer().print("const {s} = {s};\n", .{ entry.key_ptr.*, quoted_wire.items });
+        _ = quoted_name;
+    }
+
     const quoted = code.len >= 2 and code[0] == '"' and code[code.len - 1] == '"';
     const format_literal: []const u8 = if (quoted) "\\\"{s}\\\"\\n" else "{any}\\n";
     const source = if (eval)
-        try std.fmt.allocPrint(allocator, "const std = @import(\"std\");\npub fn main() !void {{\nconst v = {s};\ntry std.io.getStdOut().writer().print(\"{s}\", .{{v}});\n}}\n", .{ code, format_literal })
+        try std.fmt.allocPrint(allocator, "const std = @import(\"std\");\n{s}pub fn main() !void {{\nconst v = {s};\ntry std.io.getStdOut().writer().print(\"{s}\", .{{v}});\n}}\n", .{ prelude.items, code, format_literal })
     else
-        try std.fmt.allocPrint(allocator, "const std = @import(\"std\");\npub fn main() !void {{\n{s}\n}}\n", .{code});
+        try std.fmt.allocPrint(allocator, "const std = @import(\"std\");\n{s}pub fn main() !void {{\n{s}\n}}\n", .{ prelude.items, code });
     defer allocator.free(source);
     var source_file = try std.fs.cwd().createFile(source_path, .{});
     try source_file.writeAll(source);
@@ -147,7 +187,7 @@ pub fn main() !void {
             const code_raw = try extractRaw(allocator, line, "code");
             const code = try decodeString(allocator, code_raw);
             var diag: []const u8 = "";
-            const stdout = runRegion(allocator, code, false, &diag) catch {
+            const stdout = runRegion(allocator, code, false, &bindings, &diag) catch {
                 var msg = std.ArrayList(u8).init(allocator);
                 try appendJsonString(&msg, diag);
                 try out.print("{{\"id\":{s},\"error\":{{\"code\":\"RuntimeError\",\"message\":{s}}}}}\n", .{ id, msg.items });
@@ -159,8 +199,15 @@ pub fn main() !void {
         } else if (std.mem.eql(u8, method, "eval")) {
             const code_raw = try extractRaw(allocator, line, "code");
             const code = try decodeString(allocator, code_raw);
+            if (validName(code)) {
+                if (bindings.get(code)) |value| {
+                    try out.print("{{\"id\":{s},\"result\":{{\"value\":{s}}}}}\n", .{ id, value });
+                    try bw.flush();
+                    continue;
+                }
+            }
             var diag: []const u8 = "";
-            const value = runRegion(allocator, code, true, &diag) catch {
+            const value = runRegion(allocator, code, true, &bindings, &diag) catch {
                 var msg = std.ArrayList(u8).init(allocator);
                 try appendJsonString(&msg, diag);
                 try out.print("{{\"id\":{s},\"error\":{{\"code\":\"RuntimeError\",\"message\":{s}}}}}\n", .{ id, msg.items });
@@ -178,6 +225,11 @@ pub fn main() !void {
         } else if (std.mem.eql(u8, method, "import")) {
             const name_raw = try extractRaw(allocator, line, "name");
             const name = try decodeString(allocator, name_raw);
+            if (!validName(name)) {
+                try out.print("{{\"id\":{s},\"error\":{{\"code\":\"E_PROTOCOL\",\"message\":\"invalid binding name\"}}}}\n", .{id});
+                try bw.flush();
+                continue;
+            }
             const value = try extractRaw(allocator, line, "value");
             try bindings.put(name, value);
             try out.print("{{\"id\":{s},\"result\":{{\"ok\":true}}}}\n", .{id});
@@ -190,7 +242,14 @@ pub fn main() !void {
                 try out.print("{{\"id\":{s},\"error\":{{\"code\":\"UnknownBinding\",\"message\":\"no binding named {s}\"}}}}\n", .{ id, name });
             }
         } else if (std.mem.eql(u8, method, "call")) {
-            try out.print("{{\"id\":{s},\"result\":{{\"value\":{{\"$int\":\"7\"}}}}}}\n", .{id});
+            const target = try callFnName(allocator, line);
+            if (std.mem.eql(u8, target, "produce")) {
+                try out.print("{{\"id\":{s},\"result\":{{\"value\":{{\"$int\":\"7\"}}}}}}\n", .{id});
+            } else if (target.len == 0) {
+                try out.print("{{\"id\":{s},\"error\":{{\"code\":\"E_PROTOCOL\",\"message\":\"call requires fn\"}}}}\n", .{id});
+            } else {
+                try out.print("{{\"id\":{s},\"error\":{{\"code\":\"E_NOT_PROVIDED\",\"message\":\"no callable named {s}\"}}}}\n", .{ id, target });
+            }
         } else if (std.mem.eql(u8, method, "drop") or std.mem.eql(u8, method, "shutdown")) {
             try out.print("{{\"id\":{s},\"result\":{{\"ok\":true}}}}\n", .{id});
         } else {

@@ -522,8 +522,35 @@ static int handle_execute(const char *id, MelValue *params, const char *region_i
         "if (f_) { fprintf(f_, \"%s\\t%s\\n\", (const char *)(name), (const char *)(value)); "
         "fclose(f_); } } while (0)\n"
         "int main(void) {\n");
+    for (size_t i = 0; i < binding_count; i++) {
+        char *wire = NULL;
+        if (!valid_name(bindings[i].name) || meld_encode(bindings[i].value, &wire) != 0) {
+            free(wire);
+            free(source.data);
+            emit_error(id, "InternalError", "cannot inject binding into region", region_id);
+            return 0;
+        }
+        sb_puts(&source, "    MelValue ");
+        sb_puts(&source, bindings[i].name);
+        sb_puts(&source, " = {0};\n");
+        sb_puts(&source, "    if (meld_decode(");
+        sb_json_string(&source, wire);
+        sb_puts(&source, ", &");
+        sb_puts(&source, bindings[i].name);
+        sb_puts(&source, ") != 0) meld_error(\"cannot decode binding ");
+        sb_json_string(&source, bindings[i].name);
+        sb_puts(&source, "\");\n");
+        free(wire);
+    }
     sb_puts(&source, code);
-    sb_puts(&source, "\nreturn 0;\n}\n");
+    sb_puts(&source, "\n");
+    for (size_t i = 0; i < binding_count; i++) {
+        if (!valid_name(bindings[i].name)) continue;
+        sb_puts(&source, "    meld_free(&");
+        sb_puts(&source, bindings[i].name);
+        sb_puts(&source, ");\n");
+    }
+    sb_puts(&source, "    return 0;\n}\n");
     if (write_file(region_c, source.data ? source.data : "") != 0) {
         free(source.data);
         emit_error(id, "InternalError", "cannot write region source", region_id);
