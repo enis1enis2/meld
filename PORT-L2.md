@@ -78,6 +78,13 @@ Final remediation run (2026-11-30):
   The suite passes with host Python plus glibc-compatible cryptography/cffi
   from the existing backup-side `pydeps` tree; no release trust material was
   changed.
+- PR #16 review fixes: C/C++/Rust/Zig generated regions inject validated
+  bindings; Go execute registers exports and `fetch` can read them; Go eval tags
+  float output so integral floats remain JSON numbers; Go/Rust/Zig `call`
+  dispatches known targets and returns structured errors for unknown targets;
+  SQL statement splitting ignores semicolons in quotes/comments; TypeScript/TSX
+  launchers use `--module node16 --moduleResolution node16`. Focused regression
+  tests and affected pack checksums were updated.
 
 The original spike evidence in `STATUS-L2-SPIKE.md` and
 `evidence/l2-all-packs-report.md` describes the isolated dev-signed tree; its
