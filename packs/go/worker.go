@@ -108,7 +108,7 @@ func runRegion(code string, eval bool, bindings map[string]string) (string, erro
     }
     body := code
     if eval {
-        body = fmt.Sprintf("v := %s\nvar _v interface{} = v\nswitch _v.(type) {\ncase float64, float32:\n\tfmt.Printf(\"f:%%g\\n\", _v)\ndefault:\n\tfmt.Printf(\"v:%%#v\\n\", _v)\n}", code)
+        body = fmt.Sprintf("v := %s\nvar _v interface{} = v\nswitch t := _v.(type) {\ncase float64:\n\tfmt.Printf(\"f:%%g\\n\", t)\ncase float32:\n\tfmt.Printf(\"f:%%g\\n\", float64(t))\ndefault:\n\tfmt.Printf(\"v:%%#v\\n\", _v)\n}", code)
     }
     source := "package main\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"strconv\"\n\t\"strings\"\n)\nvar _ = strconv.Quote\nvar _ = fmt.Sprintf\nvar _ = strings.TrimPrefix\nvar meldExportPath = " + strconv.Quote(exportPath) + "\n" + prelude + "func meld_export(name string, wire string) {\n\tf, err := os.OpenFile(meldExportPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)\n\tif err != nil { return }\n\tdefer f.Close()\n\t_, _ = f.WriteString(name + \"\\t\" + wire + \"\\n\")\n}\nfunc main() {\n" + body + "\n}\n"
     if err := os.WriteFile(sourcePath, []byte(source), 0o644); err != nil { return "", err }
