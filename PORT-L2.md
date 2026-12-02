@@ -94,6 +94,17 @@ Final remediation run (2026-11-30):
   absorbs cold Go builds. Verified through run 46719646171: Windows 1.90/stable
   green after the `.exe` fix; the macOS jobs were never scheduled (queued, then
   cancelled without steps).
+- Second review pass: Java regions inject validated imported bindings, expose
+  `EXPORTS`, preserve interior blank stdout lines, and encode JVM floats as JSON
+  numbers; Scala eval does the same for `Double`/`Float`; TypeScript and TSX
+  workers transpile region source through the TypeScript compiler API, run each
+  region in a fresh `vm` context seeded from the persistent import namespace,
+  and support JSX through a structural `React.createElement` shim; PHP, Ruby, R,
+  Haskell, OCaml, and Dart reject unknown or missing `call` targets with
+  structured errors instead of fabricating the fixture value. Java, TypeScript,
+  TSX, and dynamic-language regression tests were added to
+  `tools/tests/test_review_fixes.py`.
+
 
 The original spike evidence in `STATUS-L2-SPIKE.md` and
 `evidence/l2-all-packs-report.md` describes the isolated dev-signed tree; its

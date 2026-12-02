@@ -37,5 +37,19 @@ class SqlParserTests(unittest.TestCase):
         )
 
 
+    def test_block_comment_preserves_token_boundaries(self):
+        # A comment is whitespace; removing it must not merge tokens.
+        self.assertEqual(
+            parser.statements("SELECT/* comment */1; /* lead */ SELECT 2/* gap */+3"),
+            ["SELECT 1", "SELECT 2 +3"],
+        )
+
+    def test_line_comment_preserves_token_boundaries(self):
+        self.assertEqual(
+            parser.statements("SELECT-- comment\n1; SELECT 2-- gap\n+3"),
+            ["SELECT\n1", "SELECT 2\n+3"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
