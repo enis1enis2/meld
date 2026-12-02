@@ -696,7 +696,12 @@ fn source_grants(src: &str, doc: &splitter::SplitDocument) -> Result<Vec<Grant>,
 
 /// Environment variables passed to a worker are an explicit allowlist. The
 /// sandbox clears the rest of the host environment before exec.
-fn worker_environment(spec: &mut CommandSpec) {
+///
+/// Returns the names that were injected so the caller can add them to the
+/// effective `SandboxPolicy::env` allowlist. `CommandSpec::filtered_env` keeps
+/// only keys named by the policy, so a value inserted here would otherwise be
+/// dropped before the child sees it.
+fn worker_environment(spec: &mut CommandSpec) -> Vec<String> {
     // JUDGMENT CALL 44: Windows runtimes locate the crypto provider through
     // SystemRoot and scratch storage through TEMP/TMP. Without these OS
     // locators, Node aborts during startup with `ncrypto::CSPRNG(nullptr, 0)`
@@ -729,6 +734,7 @@ fn worker_environment(spec: &mut CommandSpec) {
             spec.env.insert(key.to_string(), value);
         }
     }
+    spec.env.keys().cloned().collect()
 }
 
 #[cfg(debug_assertions)]
@@ -803,11 +809,14 @@ fn spawn_worker(
     for grant in grants {
         effective = effective.apply_grant(grant).map_err(sandbox_error)?;
     }
-    effective.validate().map_err(sandbox_error)?;
 
     let (program, args) = resolve_runner_program(&runner.program, &runner.args);
     let mut spec = CommandSpec::new(&program, args).with_cwd(&runner.cwd);
-    worker_environment(&mut spec);
+    // The sandbox filters the child environment against `policy.env`. Keep the
+    // locator variables injected for runtimes (PATH, HOME, SYSTEMROOT, ...) by
+    // naming them in the effective allowlist; no other host variable is added.
+    effective.env.extend(worker_environment(&mut spec));
+    effective.validate().map_err(sandbox_error)?;
 
     // JUDGMENT CALL: this switch exists only in debug test binaries so fixtures
     // can run on hosts without namespace/cgroup privileges. It warns loudly,
@@ -1175,7 +1184,7 @@ fn run_formatter(
         })
         .collect();
     let mut spec = CommandSpec::new(program, expanded).with_cwd(dir);
-    worker_environment(&mut spec);
+    let env_keys = worker_environment(&mut spec);
 
     let status = if test_unsandboxing_enabled() {
         diagnostic_warn(format!(
@@ -1215,6 +1224,8 @@ fn run_formatter(
             .fs
             .grant("fmt-tmp", "region.out", Access::Write)
             .map_err(|e| format!("formatter policy: {e}"))?;
+        // Keep the runner locators that worker_environment injected.
+        policy.env.extend(env_keys);
         policy
             .validate()
             .map_err(|e| format!("formatter policy: {e}"))?;
@@ -1661,11 +1672,9 @@ fn cmd_pack_new(lang: Option<&str>) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(windows)]
     use super::worker_environment;
     use super::{path_has_executable, python_fallback};
-    #[cfg(windows)]
-    use meld_sandbox::CommandSpec;
+    use meld_sandbox::{CommandSpec, SandboxPolicy};
 
     #[test]
     fn python3_runner_falls_back_to_py_launcher_then_python() {
@@ -1705,6 +1714,22 @@ mod tests {
             spec.env.get("LOCALAPPDATA").map(String::as_str),
             Some(local_app_data.as_str())
         );
+    }
+
+    #[test]
+    fn worker_environment_survives_sandbox_filtering() {
+        let mut spec = CommandSpec::new("sh", ["-c", "true"]);
+        let keys = worker_environment(&mut spec);
+        assert!(!keys.is_empty(), "the launcher must inject locators");
+        assert_eq!(keys.len(), spec.env.len());
+
+        // A manifest-declared allowlist starts empty, as `deny_all` does.
+        // Naming the injected keys must be enough for filtered_env to keep
+        // them; the sandbox must not silently strip PATH or HOME.
+        let mut policy = SandboxPolicy::deny_all("worker-env-test");
+        policy.env.extend(keys);
+        let filtered = spec.clone().filtered_env(&policy);
+        assert_eq!(filtered.env, spec.env);
     }
 
     #[test]
