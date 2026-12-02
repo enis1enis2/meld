@@ -161,7 +161,7 @@ public class Worker {
         return Files.exists(Paths.get("/mnt/data")) ? Paths.get("/mnt/data") : Paths.get(System.getProperty("java.io.tmpdir"));
     }
 
-    static String compileAndRun(String source, String className) throws Exception {
+    static Object[] compileAndRun(String source, String className, boolean wantExports) throws Exception {
         Path dir = Files.createTempDirectory(scratchBase(), "meld-java-");
         try {
             Path src = dir.resolve(className + ".java");
@@ -184,23 +184,178 @@ public class Worker {
             } finally {
                 System.setOut(original);
             }
-            return captured.toString("UTF-8");
+            Object exports = null;
+            if (wantExports) {
+                try {
+                    exports = cls.getDeclaredField("EXPORTS").get(null);
+                } catch (NoSuchFieldException ignored) {
+                    exports = null;
+                }
+            }
+            return new Object[] { captured.toString("UTF-8"), exports };
         } finally {
             Files.walk(dir).sorted(Comparator.reverseOrder()).forEach(p -> { try { Files.deleteIfExists(p); } catch (Exception ignored) {} });
         }
     }
 
     static List<String> stdout(String text) {
+        // `split(-1)` keeps interior empty lines; only the terminator written
+        // by the final print is removed.
+        String[] parts = text.split("\\R", -1);
+        int end = parts.length;
+        if (end > 0 && parts[end - 1].isEmpty()) end--;
         List<String> lines = new ArrayList<String>();
-        for (String line : text.split("\\R", -1)) if (!line.isEmpty()) lines.add(line);
+        for (int i = 0; i < end; i++) lines.add(parts[i]);
         return lines;
     }
 
-    static String execute(Map<String, Object> params) throws Exception {
-        String source = "public class Region { public static void main(String[] args) throws Exception {\n"
-                + String.valueOf(params.get("code") == null ? "" : params.get("code"))
-                + "\n} }\n";
-        return J.stringify(J.obj());
+    static boolean validJavaName(String name) {
+        if (name == null || name.isEmpty()) return false;
+        if (!Character.isJavaIdentifierStart(name.charAt(0))) return false;
+        for (int i = 1; i < name.length(); i++) {
+            if (!Character.isJavaIdentifierPart(name.charAt(i))) return false;
+        }
+        return !java.util.Arrays.asList("abstract", "assert", "boolean", "break", "byte", "case", "catch",
+                "char", "class", "const", "continue", "default", "do", "double", "else", "enum", "extends",
+                "final", "finally", "float", "for", "goto", "if", "implements", "import", "instanceof", "int",
+                "interface", "long", "native", "new", "package", "private", "protected", "public", "return",
+                "short", "static", "strictfp", "super", "switch", "synchronized", "this", "throw", "throws",
+                "transient", "try", "void", "volatile", "while", "true", "false", "null").contains(name);
+    }
+
+    @SuppressWarnings("unchecked")
+    static String javaLiteral(Object wire) {
+        if (wire == null) return "null";
+        if (wire instanceof String) return J.quote((String) wire);
+        if (wire instanceof Boolean) return wire.toString();
+        if (wire instanceof Double) {
+            double d = (Double) wire;
+            if (Double.isNaN(d)) return "Double.NaN";
+            if (d == Double.POSITIVE_INFINITY) return "Double.POSITIVE_INFINITY";
+            if (d == Double.NEGATIVE_INFINITY) return "Double.NEGATIVE_INFINITY";
+            return Double.toString(d);
+        }
+        if (wire instanceof Number) return wire.toString() + "L";
+        if (wire instanceof Map) {
+            Map<String, Object> map = (Map<String, Object>) wire;
+            if (map.size() == 1) {
+                Object tag = map.containsKey("$int") ? map.get("$int")
+                        : map.containsKey("$map") ? map.get("$map") : null;
+                if (tag != null && map.containsKey("$int")) {
+                    try {
+                        return Long.parseLong(String.valueOf(tag)) + "L";
+                    } catch (NumberFormatException ignored) {
+                        return "null";
+                    }
+                }
+                if (map.containsKey("$map")) return javaLiteral(tag);
+                if (map.containsKey("$bytes")) {
+                    return "java.util.Base64.getDecoder().decode("
+                            + J.quote(String.valueOf(map.get("$bytes"))) + ")";
+                }
+            }
+            StringBuilder b = new StringBuilder("meldMap(");
+            boolean first = true;
+            for (Map.Entry<String, Object> e : map.entrySet()) {
+                if (!first) b.append(", ");
+                first = false;
+                b.append(J.quote(e.getKey())).append(", ").append(javaLiteral(e.getValue()));
+            }
+            return b.append(')').toString();
+        }
+        if (wire instanceof List) {
+            StringBuilder b = new StringBuilder("meldList(");
+            List<Object> list = (List<Object>) wire;
+            for (int i = 0; i < list.size(); i++) {
+                if (i > 0) b.append(", ");
+                b.append(javaLiteral(list.get(i)));
+            }
+            return b.append(')').toString();
+        }
+        return "null";
+    }
+
+    @SuppressWarnings("unchecked")
+    static String javaType(Object wire) {
+        if (wire instanceof String) return "String";
+        if (wire instanceof Boolean) return "boolean";
+        if (wire instanceof Double) return "double";
+        if (wire instanceof Map) {
+            Map<String, Object> map = (Map<String, Object>) wire;
+            if (map.size() == 1 && map.containsKey("$int")) {
+                try {
+                    Long.parseLong(String.valueOf(map.get("$int")));
+                    return "long";
+                } catch (NumberFormatException ignored) {
+                    return "Object";
+                }
+            }
+            if (map.size() == 1 && map.containsKey("$bytes")) return "byte[]";
+        }
+        return "Object";
+    }
+
+    @SuppressWarnings("unchecked")
+    static Object toWire(Object value) {
+        if (value == null || value instanceof Boolean || value instanceof String || value instanceof Double) return value;
+        if (value instanceof Float) return Double.valueOf(((Float) value).doubleValue());
+        if (value instanceof Number) {
+            Map<String, Object> tag = J.obj();
+            tag.put("$int", String.valueOf(value));
+            return tag;
+        }
+        if (value instanceof byte[]) {
+            Map<String, Object> tag = J.obj();
+            tag.put("$bytes", Base64.getEncoder().encodeToString((byte[]) value));
+            return tag;
+        }
+        if (value instanceof Map) {
+            Map<String, Object> out = J.obj();
+            for (Map.Entry<Object, Object> e : ((Map<Object, Object>) value).entrySet()) {
+                out.put(String.valueOf(e.getKey()), toWire(e.getValue()));
+            }
+            return out;
+        }
+        if (value instanceof List) {
+            List<Object> out = new ArrayList<Object>();
+            for (Object item : (List<Object>) value) out.add(toWire(item));
+            return out;
+        }
+        return String.valueOf(value);
+    }
+
+    static String regionSource(Map<String, Object> params, boolean exports) {
+        StringBuilder source = new StringBuilder();
+        source.append("import java.util.*;\n");
+        source.append("public class Region {\n");
+        if (exports) {
+            // The region writes produced values here; fetch() reads them back.
+            source.append("    public static final java.util.Map<String, Object> EXPORTS = new java.util.LinkedHashMap<String, Object>();\n");
+        }
+        source.append("    public static void main(String[] args) throws Exception {\n");
+        for (Map.Entry<String, Object> binding : NAMESPACE.entrySet()) {
+            String name = binding.getKey();
+            if (!validJavaName(name)) continue;
+            Object value = binding.getValue();
+            source.append("        ").append(javaType(value)).append(' ').append(name)
+                    .append(" = ").append(javaLiteral(value)).append(";\n");
+        }
+        source.append(String.valueOf(params.get("code") == null ? "" : params.get("code")));
+        source.append("\n    }\n}\n");
+        return source.toString();
+    }
+
+    @SuppressWarnings("unchecked")
+    static List<Object> exportsList(Object exports) {
+        List<Object> out = new ArrayList<Object>();
+        if (!(exports instanceof Map)) return out;
+        for (Map.Entry<String, Object> entry : ((Map<String, Object>) exports).entrySet()) {
+            Map<String, Object> item = J.obj();
+            item.put("name", String.valueOf(entry.getKey()));
+            item.put("value", toWire(entry.getValue()));
+            out.add(item);
+        }
+        return out;
     }
 
     static Object dispatch(String method, Map<String, Object> params) throws Exception {
@@ -213,23 +368,34 @@ public class Worker {
             return reply;
         }
         if (method.equals("execute")) {
-            String source = "public class Region { public static void main(String[] args) throws Exception {\n"
-                    + String.valueOf(params.get("code") == null ? "" : params.get("code"))
-                    + "\n} }\n";
+            String source = regionSource(params, true);
             Map<String, Object> reply = J.obj();
-            reply.put("stdout", stdout(compileAndRun(source, "Region")));
-            reply.put("exports", new ArrayList<Object>());
+            Object[] run = compileAndRun(source, "Region", true);
+            @SuppressWarnings("unchecked")
+            Map<String, Object> produced = run[1] instanceof Map
+                    ? (Map<String, Object>) run[1] : J.obj();
+            for (Map.Entry<String, Object> entry : produced.entrySet()) {
+                NAMESPACE.put(entry.getKey(), toWire(entry.getValue()));
+            }
+            reply.put("stdout", stdout((String) run[0]));
+            reply.put("exports", exportsList(produced));
             return reply;
         }
         if (method.equals("eval")) {
             String source = "public class Region { static String esc(String s){return s.replace(\"\\\\\",\"\\\\\\\\\").replace(\"\\\"\",\"\\\\\\\"\");}"
+                    + " static void emit(Object v) { if (v == null) System.out.print(\"null\");"
+                    + " else if (v instanceof Boolean) System.out.print(v.toString());"
+                    + " else if (v instanceof String) System.out.print(\"\\\"\" + esc((String)v) + \"\\\"\");"
+                    + " else if (v instanceof Float || v instanceof Double) System.out.print(v.toString());"
+                    + " else if (v instanceof Number) System.out.print(\"{\\\"$int\\\":\\\"\" + v + \"\\\"}\");"
+                    + " else if (v instanceof byte[]) System.out.print(\"{\\\"$bytes\\\":\\\"\" + java.util.Base64.getEncoder().encodeToString((byte[])v) + \"\\\"}\");"
+                    + " else System.out.print(esc(String.valueOf(v))); }"
                     + " public static void main(String[] args) throws Exception { Object v = ("
                     + String.valueOf(params.get("code") == null ? "null" : params.get("code"))
-                    + "); if (v instanceof Number) System.out.print(\"{\\\"$int\\\":\\\"\" + v + \"\\\"}\");"
-                    + " else if (v instanceof String) System.out.print(\"\\\"\" + esc((String)v) + \"\\\"\");"
-                    + " else System.out.print(v); } }\n";
+                    + "); emit(v); } }\n";
             Map<String, Object> reply = J.obj();
-            reply.put("value", J.parse(compileAndRun(source, "Region").trim()));
+            String output = (String) compileAndRun(source, "Region", false)[0];
+            reply.put("value", output.trim().isEmpty() ? null : J.parse(output));
             return reply;
         }
         if (method.equals("import")) {

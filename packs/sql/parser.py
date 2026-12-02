@@ -76,10 +76,16 @@ def statements(text: str) -> list[str]:
             continue
 
         if ch == "-" and nxt == "-":
+            # A line comment is whitespace up to its newline; the scanner keeps
+            # that newline, so no extra separator is needed here.
             in_line_comment = True
             i += 2
             continue
         if ch == "/" and nxt == "*":
+            # SQL treats a comment as whitespace. Preserve a separator so
+            # `SELECT/* c */1` cannot collapse into the invalid `SELECT1`.
+            if buf and not buf[-1].isspace():
+                buf.append(" ")
             in_block_comment = True
             i += 2
             continue

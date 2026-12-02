@@ -173,7 +173,7 @@ object Worker {
       val code = String.valueOf(params.getOrElse("code", "null"))
       val script = "val __v: Any = (" + code + ")\n" +
         "def __esc(s: String) = s.replace(\"\\\\\", \"\\\\\\\\\").replace(\"\\\"\", \"\\\\\\\"\")\n" +
-        "__v match { case n: Number => print(\"{\\\"$int\\\":\\\"\" + n + \"\\\"}\"); case s: String => print(\"\\\"\" + __esc(s) + \"\\\"\"); case other => print(other) }\n"
+        "__v match { case n: Double => print(n); case n: Float => print(n); case n: Number => print(\"{\\\"$int\\\":\\\"\" + n + \"\\\"}\"); case s: String => print(\"\\\"\" + __esc(s) + \"\\\"\"); case other => print(other) }\n"
       val reply = obj(); reply.put("value", parse(runScript(script).trim)); reply
     case "import" =>
       namespace.put(String.valueOf(params.getOrElse("name", "")), params.getOrElse("value", null))
