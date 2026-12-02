@@ -1,27 +1,27 @@
 {
   "lang": "bash",
-  "level": "L1",
+  "level": "L2",
   "protocol": "meld-t2/1",
   "cases": [
-    {
-      "name": "hello",
-      "code": "printf '%s\\n' 'bash-1'",
-      "expect": {"stdout": ["bash-1"]}
-    },
-    {
-      "name": "arithmetic",
-      "code": "echo $((2 + 3))",
-      "expect": {"stdout": ["5"]}
-    },
-    {
-      "name": "strings",
-      "code": "printf '%s\\n' hello world",
-      "expect": {"stdout": ["hello", "world"]}
-    },
-    {
-      "name": "error-propagation",
-      "code": "echo boom >&2; exit 7",
-      "expect": {"error_code": "RuntimeError", "error_contains": "boom"}
-    }
+    {"name": "hello", "code": "printf '%s\\n' 'bash-1'", "expect": {"stdout": ["bash-1"]}},
+    {"name": "arithmetic", "code": "echo $((2 + 3))", "expect": {"stdout": ["5"]}},
+    {"name": "strings", "code": "printf '%s\\n' hello world", "expect": {"stdout": ["hello", "world"]}},
+    {"name": "eval-arithmetic", "eval": "20 + 22", "expect": {"value": "42"}},
+    {"name": "error-propagation", "code": "echo boom >&2; exit 7", "expect": {"error_code": "RuntimeError", "error_contains": "boom"}},
+    {"name": "wire-null", "wire": null},
+    {"name": "wire-bool", "wire": true},
+    {"name": "wire-int", "wire": "42"},
+    {"name": "wire-bigint", "wire": "123456789012345678901234567890"},
+    {"name": "wire-float", "wire": 1.5},
+    {"name": "wire-string", "wire": "hello"},
+    {"name": "wire-bytes", "wire": {"$bytes": "AP7+"}},
+    {"name": "wire-list", "wire": ["1", "2", "3"]},
+    {"name": "wire-map", "wire": {"$map": {"a": "7", "b": "hello"}}},
+    {"name": "wire-variant", "wire": {"$variant": {"case": "some", "value": "1"}}},
+    {"name": "wire-option", "wire": {"$some": "5"}},
+    {"name": "wire-ok", "wire": {"$ok": "6"}},
+    {"name": "wire-err", "wire": {"$err": "bad"}},
+    {"name": "wire-handle", "wire": {"$handle": {"id": "h1", "resource": "Db", "borrow": true}}},
+    {"name": "wire-fn", "wire": {"$fn": "r0:produce"}}
   ]
 }

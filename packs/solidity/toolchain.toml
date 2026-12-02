@@ -1,0 +1,4 @@
+[toolchain]
+required = ["py3l2", "solc"]
+install = "never"  # meld doctor reports only; see project.md §9
+notes = "solc compiles region sources with --combined-json abi,bin; python maps the output."

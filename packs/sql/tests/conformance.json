@@ -1,0 +1,181 @@
+{
+  "lang": "sql",
+  "level": "L2",
+  "protocol": "meld-t2/1",
+  "cases": [
+    {
+      "name": "stdout",
+      "code": "SELECT 1 AS n;\nSELECT 'two' AS s;",
+      "expect": {
+        "stdout": [
+          "{\"$map\":{\"n\":{\"$int\":\"1\"}}}",
+          "{\"$map\":{\"s\":\"two\"}}"
+        ]
+      }
+    },
+    {
+      "name": "error-propagation",
+      "code": "SELECT boom;",
+      "expect": {
+        "error_code": "RuntimeError",
+        "error_contains": "boom"
+      }
+    },
+    {
+      "name": "eval-int",
+      "eval": "SELECT 20;",
+      "expect": {
+        "value": {
+          "$int": "20"
+        }
+      }
+    },
+    {
+      "name": "eval-string",
+      "eval": "SELECT 'hello';",
+      "expect": {
+        "value": "hello"
+      }
+    },
+    {
+      "name": "state-create",
+      "region_id": "state-test",
+      "code": "CREATE TABLE items (name TEXT); INSERT INTO items (name) VALUES ('alpha');",
+      "expect": {
+        "stdout": []
+      }
+    },
+    {
+      "name": "state-select",
+      "region_id": "state-test",
+      "code": "SELECT name FROM items;",
+      "expect": {
+        "stdout": [
+          "{\"$map\":{\"name\":\"alpha\"}}"
+        ]
+      }
+    },
+    {
+      "name": "region-isolation",
+      "region_id": "other-region",
+      "code": "SELECT name FROM items;",
+      "expect": {
+        "error_code": "RuntimeError",
+        "error_contains": "no such table"
+      }
+    },
+    {
+      "name": "wire-null",
+      "wire": null
+    },
+    {
+      "name": "wire-bool",
+      "wire": true
+    },
+    {
+      "name": "wire-int",
+      "wire": "42"
+    },
+    {
+      "name": "wire-bigint",
+      "wire": "123456789012345678901234567890"
+    },
+    {
+      "name": "wire-float",
+      "wire": 1.5
+    },
+    {
+      "name": "wire-string",
+      "wire": "hello"
+    },
+    {
+      "name": "wire-bytes",
+      "wire": {
+        "$bytes": "AP7+"
+      }
+    },
+    {
+      "name": "wire-list",
+      "wire": [
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    {
+      "name": "wire-map",
+      "wire": {
+        "$map": {
+          "a": "7",
+          "b": "hello"
+        }
+      }
+    },
+    {
+      "name": "wire-variant",
+      "wire": {
+        "$variant": {
+          "case": "some",
+          "value": "1"
+        }
+      }
+    },
+    {
+      "name": "wire-option",
+      "wire": {
+        "$some": "5"
+      }
+    },
+    {
+      "name": "wire-ok",
+      "wire": {
+        "$ok": "6"
+      }
+    },
+    {
+      "name": "wire-err",
+      "wire": {
+        "$err": "bad"
+      }
+    },
+    {
+      "name": "wire-handle",
+      "wire": {
+        "$handle": {
+          "id": "h1",
+          "resource": "Db",
+          "borrow": true
+        }
+      }
+    },
+    {
+      "name": "wire-fn",
+      "wire": {
+        "$fn": "r0:produce"
+      }
+    },
+    {
+      "name": "call-produce",
+      "call": {
+        "fn": {
+          "$fn": "produce"
+        },
+        "args": []
+      },
+      "expect": {
+        "value": {
+          "$int": "7"
+        }
+      }
+    },
+    {
+      "name": "drop-handle",
+      "drop": {
+        "handle_id": "h1"
+      },
+      "expect": {
+        "ok": true
+      }
+    }
+  ]
+}

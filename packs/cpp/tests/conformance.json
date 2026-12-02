@@ -1,0 +1,29 @@
+{
+  "lang": "cpp",
+  "level": "L2",
+  "protocol": "meld-t2/1",
+  "cases": [
+    {"name": "stdout", "code": "puts(\"c-1\"); puts(\"c-2\");", "expect": {"stdout": ["c-1", "c-2"]}},
+    {"name": "meld-print", "code": "MELD_PRINT(\"hi\");", "expect": {"stdout": ["hi"]}},
+    {"name": "error-propagation", "code": "meld_error(\"boom\");", "expect": {"error_code": "RuntimeError", "error_contains": "boom"}},
+    {"name": "eval-int", "eval": "20", "expect": {"value": {"$int": "20"}}},
+    {"name": "eval-float", "eval": "1.5", "expect": {"value": 1.5}},
+    {"name": "eval-string", "eval": "\"hello\"", "expect": {"value": "hello"}},
+    {"name": "eval-bytes", "eval": "meld_bytes(\"AP7+\")", "expect": {"value": {"$bytes": "AP7+"}}},
+    {"name": "wire-null", "wire": null},
+    {"name": "wire-bool", "wire": true},
+    {"name": "wire-int", "wire": "42"},
+    {"name": "wire-bigint", "wire": "123456789012345678901234567890"},
+    {"name": "wire-float", "wire": 1.5},
+    {"name": "wire-string", "wire": "hello"},
+    {"name": "wire-bytes", "wire": {"$bytes": "AP7+"}},
+    {"name": "wire-list", "wire": ["1", "2", "3"]},
+    {"name": "wire-map", "wire": {"$map": {"a": "7", "b": "hello"}}},
+    {"name": "wire-variant", "wire": {"$variant": {"case": "some", "value": "1"}}},
+    {"name": "wire-option", "wire": {"$some": "5"}},
+    {"name": "wire-ok", "wire": {"$ok": "6"}},
+    {"name": "wire-err", "wire": {"$err": "bad"}},
+    {"name": "wire-handle", "wire": {"$handle": {"id": "h1", "resource": "Db", "borrow": true}}},
+    {"name": "wire-fn", "wire": {"$fn": "r0:produce"}}
+  ]
+}

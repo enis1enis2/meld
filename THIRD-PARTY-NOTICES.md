@@ -54,7 +54,7 @@ Meld itself is dual-licensed `MIT OR Apache-2.0`; see `LICENSE-MIT`,
 | `crossbeam-utils` | `0.8.23` | MIT OR Apache-2.0 | `a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6` |
 | `crypto-common` | `0.1.7` | MIT OR Apache-2.0 | `78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a` |
 | `crypto-common` | `0.2.2` | MIT OR Apache-2.0 | `ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453` |
-| `curve25519-dalek` | `5.0.0` | BSD-3-Clause | `b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23` |
+| `curve25519-dalek` | `5.1.0` | BSD-3-Clause | `94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f` |
 | `curve25519-dalek-derive` | `0.1.1` | MIT OR Apache-2.0 | `f46882e17999c6cc590af592290432be3bce0428cb0d5f8b6715e4dc7b383eb3` |
 | `darling` | `0.20.11` | MIT | `fc7f46116c46ff9ab3eb1597a45688b6715c6e628b5c133e288e709a29bcb4ee` |
 | `darling_core` | `0.20.11` | MIT | `0d00b9596d185e565c2207a0b01f8bd1a135483d02d9b7b0a54b11da8d53412e` |

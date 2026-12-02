@@ -1,0 +1,4 @@
+[toolchain]
+required = ["mcs", "mono"]
+install = "never"  # meld doctor reports only; see project.md §9
+notes = "mono mcs 6.8 compiles the worker and each generated region program."

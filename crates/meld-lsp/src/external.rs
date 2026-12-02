@@ -42,7 +42,9 @@ pub const EXTERNAL_ENV_KEYS: &[&str] = &[
     "LUA_PATH",
 ];
 
-/// Windows runtimes additionally need the system root and scratch directories.
+/// Windows runtimes additionally need the system root, scratch directories and
+/// the Python install manager's per-user locator. Without LOCALAPPDATA the
+/// `python3` shim can leave a second process holding the server script open.
 #[cfg(windows)]
 pub const EXTERNAL_ENV_KEYS: &[&str] = &[
     "PATH",
@@ -56,6 +58,7 @@ pub const EXTERNAL_ENV_KEYS: &[&str] = &[
     "SYSTEMROOT",
     "TEMP",
     "TMP",
+    "LOCALAPPDATA",
 ];
 
 pub struct ExternalLsp {

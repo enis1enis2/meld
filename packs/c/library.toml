@@ -6,4 +6,4 @@ id = "c"
 name = "C"
 version = "0.1.0"
 aliases = []
-exports = ["pack.toml", "grammar/REFERENCE.md", "queries/highlights.scm", "queries/injections.scm", "region_end.wat", "tests/feed.meld"]
+exports = ["pack.toml", "grammar/REFERENCE.md", "queries/highlights.scm", "queries/injections.scm", "region_end.wat", "tests/feed.meld", "README.md", "runner.toml", "lsp.toml", "toolchain.toml", "worker.c", "run_worker.sh", "marshal.h", "marshal.c", "tests/test_marshal.c", "tests/conformance.json", "tests/run_conformance.py"]

@@ -1,0 +1,4 @@
+[toolchain]
+required = ["go"]
+install = "never"  # meld doctor reports only; see project.md §9
+notes = "go build compiles the protocol worker and each region in a scratch dir."

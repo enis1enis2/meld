@@ -1,0 +1,7 @@
+# JUDGMENT CALL: no external language server is bundled for this pack.
+# Keywords give the Meld LSP deterministic fallback completions while keeping
+# the core free of language-id tables.
+[lsp]
+language_id = "c"
+extension = "c"
+keywords = ["int", "char", "void", "if", "for", "while", "return", "struct", "typedef", "const"]

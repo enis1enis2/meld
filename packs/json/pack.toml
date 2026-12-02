@@ -4,9 +4,9 @@ id = "json"
 version = "0.1.0"
 aliases = []
 extensions = []
-tier = "L0"
-level = "L0"
-capabilities = ["syntax"]
+tier = "T2"
+level = "L2"
+capabilities = ["stdout", "values", "eval"]
 grammar_rev = "crate:tree-sitter-json@0.24.8"
 strict = true
 
