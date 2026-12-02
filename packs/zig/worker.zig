@@ -70,10 +70,20 @@ fn appendJsonString(out: *std.ArrayList(u8), text: []const u8) !void {
 fn jsonArray(allocator: Allocator, output: []const u8) ![]u8 {
     var out = std.ArrayList(u8).init(allocator);
     try out.append('[');
+    var text = output;
+    // Only the terminator of the final printed line is dropped; interior
+    // blank lines are output the region deliberately produced.
+    if (std.mem.endsWith(u8, text, "\n")) text = text[0 .. text.len - 1];
+    if (std.mem.endsWith(u8, text, "\r")) text = text[0 .. text.len - 1];
+    if (text.len == 0) {
+        try out.append(']');
+        return out.toOwnedSlice();
+    }
     var first = true;
-    var it = std.mem.splitScalar(u8, output, '\n');
-    while (it.next()) |line| {
-        if (line.len == 0) continue;
+    var it = std.mem.splitScalar(u8, text, '\n');
+    while (it.next()) |raw| {
+        var line = raw;
+        if (std.mem.endsWith(u8, line, "\r")) line = line[0 .. line.len - 1];
         if (!first) try out.append(',');
         first = false;
         try appendJsonString(&out, line);
@@ -216,6 +226,8 @@ pub fn main() !void {
             };
             const trimmed = std.mem.trim(u8, value, " \t\r\n");
             if (trimmed.len > 0 and trimmed[0] == '"') {
+                try out.print("{{\"id\":{s},\"result\":{{\"value\":{s}}}}}\n", .{ id, trimmed });
+            } else if (std.mem.eql(u8, trimmed, "true") or std.mem.eql(u8, trimmed, "false") or std.mem.eql(u8, trimmed, "null")) {
                 try out.print("{{\"id\":{s},\"result\":{{\"value\":{s}}}}}\n", .{ id, trimmed });
             } else if (std.mem.indexOfAny(u8, trimmed, ".eE") != null) {
                 try out.print("{{\"id\":{s},\"result\":{{\"value\":{s}}}}}\n", .{ id, trimmed });

@@ -411,6 +411,7 @@ static const char *find_export(const char *name) {
 static void load_exports(const char *path) {
     clear_exports();
     char *text = read_file(path);
+    if (!text) return;
     char *line = strtok(text, "\n");
     while (line) {
         size_t n = strlen(line);
@@ -418,7 +419,16 @@ static void load_exports(const char *path) {
         char *tab = strchr(line, '\t');
         if (tab && tab != line) {
             *tab = '\0';
-            add_export(line, tab + 1);
+            MelValue parsed;
+            if (meld_decode(tab + 1, &parsed) != 0) {
+                /* Never splice unchecked text into the protocol reply. */
+                fprintf(stderr, "meld-c: ignoring malformed export %s\n", line);
+            } else {
+                char *wire = NULL;
+                if (meld_encode(&parsed, &wire) == 0 && wire) add_export(line, wire);
+                free(wire);
+                meld_free(&parsed);
+            }
         }
         line = strtok(NULL, "\n");
     }
@@ -433,15 +443,30 @@ static void path_join(char *out, size_t cap, const char *dir, const char *name) 
 
 static int append_json_lines(Str *out, const char *path) {
     char *text = read_file(path);
+    if (!text) return 0;
+    size_t len = strlen(text);
+    /* Drop only the terminator of the final printed line; interior blank
+     * lines are output the region deliberately produced. */
+    if (len && text[len - 1] == '\n') {
+        text[--len] = '\0';
+        if (len && text[len - 1] == '\r') text[--len] = '\0';
+    }
+    if (len == 0) {
+        free(text);
+        return 0;
+    }
     int first = 1;
-    char *line = strtok(text, "\n");
-    while (line) {
-        size_t n = strlen(line);
-        while (n && (line[n - 1] == '\r' || line[n - 1] == '\n')) line[--n] = '\0';
+    char *cursor = text;
+    for (;;) {
+        char *nl = strchr(cursor, '\n');
+        if (nl) *nl = '\0';
+        size_t n = strlen(cursor);
+        if (n && cursor[n - 1] == '\r') cursor[n - 1] = '\0';
         if (!first) sb_char(out, ',');
         first = 0;
-        sb_json_string(out, line);
-        line = strtok(NULL, "\n");
+        sb_json_string(out, cursor);
+        if (!nl) break;
+        cursor = nl + 1;
     }
     free(text);
     return 0;

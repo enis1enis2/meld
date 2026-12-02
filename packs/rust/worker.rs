@@ -91,7 +91,7 @@ fn json_string(text: &str) -> String {
 }
 
 fn json_array(text: &str) -> String {
-    let items: Vec<String> = text.lines().filter(|line| !line.is_empty()).map(json_string).collect();
+    let items: Vec<String> = text.lines().map(json_string).collect();
     format!("[{}]", items.join(","))
 }
 
@@ -105,7 +105,27 @@ fn valid_name(name: &str) -> bool {
 }
 
 fn rust_binding_literal(wire: &str) -> String {
-    json_string(wire)
+    let value = wire.trim();
+    if let Some(rest) = value.strip_prefix("{\"$int\":\"") {
+        if let Some(inner) = rest.strip_suffix("\"}") {
+            if inner.parse::<i64>().is_ok() {
+                return format!("{inner}i64");
+            }
+        }
+    }
+    match value {
+        "true" | "false" => value.to_string(),
+        "null" => "()".to_string(),
+        _ => {
+            // JSON strings and finite numbers are also valid Rust literals for
+            // the escapes the wire format emits, so keep them expression-usable.
+            if value.starts_with('"') || value.parse::<f64>().is_ok() {
+                value.to_string()
+            } else {
+                json_string(wire)
+            }
+        }
+    }
 }
 
 fn call_fn_name(params: &str) -> String {
@@ -166,6 +186,9 @@ fn error_reply(id: &str, code: &str, message: &str) -> String {
 
 fn eval_value(text: &str) -> String {
     let value = text.trim();
+    if value == "true" || value == "false" || value == "null" {
+        return value.to_string();
+    }
     if value.starts_with('"') || value.contains('.') || value.contains('e') || value.contains('E') {
         value.to_string()
     } else {
