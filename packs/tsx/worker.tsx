@@ -19,18 +19,83 @@ const { MeldHandle, MeldInt, decode, encode } = require('./marshal.js');
 const PROTOCOL = 'meld-t2/1';
 const LEVEL = 'L2';
 const CAPS = ['values', 'stdout', 'eval'];
+const SOURCE_EXT = '.tsx';
 
 let stdoutLines = [];
-const namespace: any = {
-  console: {
-    log: (...args) => { stdoutLines.push(util.format(...args)); },
-    info: (...args) => { stdoutLines.push(util.format(...args)); },
-    warn: (...args) => { process.stderr.write(`[javascript:stderr] ${util.format(...args)}\n`); },
-    error: (...args) => { process.stderr.write(`[javascript:stderr] ${util.format(...args)}\n`); },
-  },
+const consoleShim = {
+  log: (...args) => { stdoutLines.push(util.format(...args)); },
+  info: (...args) => { stdoutLines.push(util.format(...args)); },
+  warn: (...args) => { process.stderr.write(`[tsx:stderr] ${util.format(...args)}\n`); },
+  error: (...args) => { process.stderr.write(`[tsx:stderr] ${util.format(...args)}\n`); },
 };
-const context = vm.createContext(namespace);
+const namespace: any = { console: consoleShim };
 const handles = new Map();
+
+// The launcher passes the resolved TypeScript module directory when it found
+// one. Falling back to Node's ordinary resolution keeps local runs working;
+// when no compiler is installed, regions stay plain JavaScript.
+let compilerModule: any = null;
+let compilerChecked = false;
+function compiler(): any {
+  if (compilerChecked) return compilerModule;
+  compilerChecked = true;
+  const candidates = [];
+  if (process.argv[2]) candidates.push(process.argv[2]);
+  candidates.push('typescript');
+  for (const candidate of candidates) {
+    try { compilerModule = require(candidate); return compilerModule; } catch (exc) { /* try next */ }
+  }
+  return null;
+}
+
+function transpile(source: string, filename: string): string {
+  const ts = compiler();
+  if (!ts) return source;
+  const output = ts.transpileModule(source, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2020,
+      module: ts.ModuleKind.None,
+      jsx: ts.JsxEmit.React,
+      removeComments: false,
+      sourceMap: false,
+    },
+    fileName: filename,
+    reportDiagnostics: true,
+  });
+  const errors = (output.diagnostics || []).filter((d) => d.category === ts.DiagnosticCategory.Error);
+  if (errors.length) {
+    const detail = ts.flattenDiagnosticMessageText(errors[0].messageText, '\n');
+    throw new WorkerError('E_PROTOCOL', `TypeScript: ${detail}`);
+  }
+  return output.outputText;
+}
+
+function regionContext(): any {
+  const sandbox: any = {};
+  for (const key of Object.keys(namespace)) sandbox[key] = namespace[key];
+  sandbox.console = consoleShim;
+  // TSX regions compile to React.createElement calls. A tiny structural shim
+  // keeps element construction usable without adding a renderer dependency.
+  if (!('React' in sandbox)) {
+    sandbox.React = {
+      createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    };
+  }
+  return vm.createContext(sandbox);
+}
+
+function runRegion(source: string, filename: string): any {
+  const context = regionContext();
+  const result = vm.runInContext(source, context, { filename });
+  // Export convention: a region publishes a binding by assigning it to
+  // globalThis.<name>. Copy those back so fetch() sees them.
+  const globals = vm.runInContext('globalThis', context);
+  for (const key of Object.keys(globals)) {
+    if (key === 'console' || key === 'React') continue;
+    namespace[key] = globals[key];
+  }
+  return result;
+}
 // A genuine binding produced by this worker: canonical $int constructor.
 namespace.produce = () => new MeldInt('7');
 
@@ -54,9 +119,11 @@ function initialize(params) {
 function execute(params) {
   stdoutLines = [];
   const regionId = params.region_id || '';
+  const filename = `<meld:${regionId}>`;
   try {
-    vm.runInContext(String(params.code || ''), context, { filename: `<meld:${regionId}>` });
+    runRegion(transpile(String(params.code || ''), `${regionId || 'region'}${SOURCE_EXT}`), filename);
   } catch (exc) {
+    if (exc instanceof WorkerError) throw exc;
     throw new WorkerError('RuntimeError', `${exc.name}: ${exc.message}`,
       { region_id: regionId, lang: 'tsx' });
   }
@@ -73,11 +140,12 @@ function evaluate(params) {
   const regionId = params.region_id || '';
   // Delimiter padding is Meld syntax; workers accept expression text only.
   const code = String(params.code || '').trim();
+  const filename = `<meld-inline:${regionId}>`;
   let value;
   try {
-    value = vm.runInContext(`(${code})`, context,
-      { filename: `<meld-inline:${regionId}>` });
+    value = runRegion(transpile(`(${code})`, `${regionId || 'inline'}${SOURCE_EXT}`), filename);
   } catch (exc) {
+    if (exc instanceof WorkerError) throw exc;
     throw new WorkerError('RuntimeError', `${exc.name}: ${exc.message}`,
       { region_id: regionId, lang: 'tsx' });
   }
