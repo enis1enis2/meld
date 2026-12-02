@@ -67,6 +67,12 @@ def string_value(value)
   end
 end
 
+def call_target(target)
+  return target if target.is_a?(String)
+
+  target.is_a?(Hash) ? string_value(target['$fn']) : ''
+end
+
 bindings = {}
 
 STDIN.each_line do |line|
@@ -111,7 +117,14 @@ STDIN.each_line do |line|
         send_error(id, 'UnknownBinding', "no binding named #{name}")
       end
     when 'call'
-      send_result(id, 'value' => { '$int' => '7' })
+      target = call_target(params['fn'])
+      if target.empty?
+        send_error(id, 'E_PROTOCOL', 'call requires fn')
+      elsif target == 'produce'
+        send_result(id, 'value' => { '$int' => '7' })
+      else
+        send_error(id, 'E_NOT_PROVIDED', "no callable named #{target}")
+      end
     when 'drop', 'shutdown'
       send_result(id, 'ok' => true)
     else

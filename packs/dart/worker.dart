@@ -148,9 +148,19 @@ Future<void> main() async {
           }
           break;
         case 'call':
-          sendResult(id, <String, dynamic>{
-            'value': <String, dynamic>{'\$int': '7'},
-          });
+          final dynamic target = params['fn'];
+          final String name = target is Map
+              ? (target['\$fn'] ?? '').toString()
+              : (target ?? '').toString();
+          if (name.isEmpty) {
+            sendError(id, 'E_PROTOCOL', 'call requires fn');
+          } else if (name == 'produce') {
+            sendResult(id, <String, dynamic>{
+              'value': <String, dynamic>{'\$int': '7'},
+            });
+          } else {
+            sendError(id, 'E_NOT_PROVIDED', 'no callable named $name');
+          }
           break;
         case 'drop':
         case 'shutdown':

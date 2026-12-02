@@ -46,6 +46,14 @@ field :: String -> Value -> Maybe Value
 field key (Object o) = KeyMap.lookup (AKey.fromString key) o
 field _ _ = Nothing
 
+callTarget :: Value -> String
+callTarget (String name) = T.unpack name
+callTarget (Object o) =
+  case KeyMap.lookup "$fn" o of
+    Just (String name) -> T.unpack name
+    _ -> ""
+callTarget _ = ""
+
 stringValue :: Value -> String
 stringValue (String t) = T.unpack t
 stringValue Null = ""
@@ -162,8 +170,13 @@ loop counter bindingsRef = do
                 Just value -> sendResult idValue (object ["value" .= value])
                 Nothing -> sendError idValue "UnknownBinding"
                   ("no binding named " ++ name)
-            "call" -> sendResult idValue (object
-              ["value" .= object ["$int" .= ("7" :: String)]])
+            "call" ->
+              case callTarget (param "fn") of
+                "" -> sendError idValue "E_PROTOCOL" "call requires fn"
+                "produce" -> sendResult idValue (object
+                  ["value" .= object ["$int" .= ("7" :: String)]])
+                target -> sendError idValue "E_NOT_PROVIDED"
+                  ("no callable named " ++ target)
             "drop" -> sendResult idValue (object ["ok" .= True])
             "shutdown" -> sendResult idValue (object ["ok" .= True])
             _ -> sendError idValue "E_PROTOCOL" ("unknown method " ++ method)

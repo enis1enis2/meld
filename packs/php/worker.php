@@ -110,6 +110,14 @@ function meld_string(mixed $value): string
     return '';
 }
 
+function meld_call_target(mixed $target): string
+{
+    if (is_array($target)) {
+        return meld_string($target['$fn'] ?? '');
+    }
+    return meld_string($target);
+}
+
 $bindings = [];
 while (($line = fgets(STDIN)) !== false) {
     if (trim($line) === '') {
@@ -169,7 +177,14 @@ while (($line = fgets(STDIN)) !== false) {
                 }
                 break;
             case 'call':
-                meld_send($id, ['value' => ['$int' => '7']]);
+                $target = meld_call_target($params['fn'] ?? null);
+                if ($target === '') {
+                    meld_send_error($id, 'E_PROTOCOL', 'call requires fn');
+                } elseif ($target === 'produce') {
+                    meld_send($id, ['value' => ['$int' => '7']]);
+                } else {
+                    meld_send_error($id, 'E_NOT_PROVIDED', 'no callable named ' . $target);
+                }
                 break;
             case 'drop':
             case 'shutdown':

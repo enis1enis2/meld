@@ -79,6 +79,11 @@ meld_string <- function(value) {
   as.character(value)[1]
 }
 
+meld_call_target <- function(target) {
+  if (is.list(target)) return(meld_string(target[["$fn"]]))
+  meld_string(target)
+}
+
 bindings <- new.env(parent = emptyenv())
 con <- file("stdin", open = "r")
 while (length(line <- readLines(con, n = 1, warn = FALSE)) > 0) {
@@ -137,7 +142,18 @@ while (length(line <- readLines(con, n = 1, warn = FALSE)) > 0) {
           next
         }
       },
-      call = list(value = list(`$int` = "7")),
+      call = {
+        target <- meld_call_target(params$fn)
+        if (target == "") {
+          meld_send_error(id, "E_PROTOCOL", "call requires fn")
+          next
+        }
+        if (target != "produce") {
+          meld_send_error(id, "E_NOT_PROVIDED", paste("no callable named", target))
+          next
+        }
+        list(value = list(`$int` = "7"))
+      },
       drop = list(ok = TRUE),
       shutdown = list(ok = TRUE),
       stop("unknown method")

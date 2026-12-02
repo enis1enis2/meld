@@ -63,6 +63,15 @@ let field (key: string) (json: t) : t =
        | None -> `Null)
   | _ -> `Null
 
+let call_target (target: t) : string =
+  match target with
+  | `String name -> name
+  | `Assoc members ->
+      (match List.assoc_opt "$fn" members with
+       | Some (`String name) -> name
+       | _ -> "")
+  | _ -> ""
+
 let lines_of_stdout text =
   match String.split_on_char '\n' text with
   | [] -> []
@@ -164,7 +173,13 @@ let process line =
          | Some value -> send_result id (`Assoc [("value", value)])
          | None -> send_error id "UnknownBinding" ("no binding named " ^ name))
     | "call" ->
-        send_result id (`Assoc [("value", `Assoc [("$int", `String "7")])])
+        let target = call_target (field "fn" params) in
+        if target = "" then
+          send_error id "E_PROTOCOL" "call requires fn"
+        else if target = "produce" then
+          send_result id (`Assoc [("value", `Assoc [("$int", `String "7")])])
+        else
+          send_error id "E_NOT_PROVIDED" ("no callable named " ^ target)
     | "drop" | "shutdown" ->
         send_result id (`Assoc [("ok", `Bool true)])
     | other -> send_error id "E_PROTOCOL" ("unknown method " ^ other)
